@@ -240,6 +240,25 @@ export async function attachGatewayToNetwork(networkName: string): Promise<Comma
   return connectContainerToNetwork("pegas-gateway", networkName, "pegas-gateway");
 }
 
+
+/**
+ * После пересоздания шлюза Docker теряет динамические подключения к сетям
+ * проектов (они не описаны в его compose). Восстанавливаем их по именам
+ * `pegas-net-*`: иначе маршруты всех проектов отдают 502 до повторного connect.
+ */
+async function attachGatewayToExistingProjectNetworks(): Promise<void> {
+  const listed = await runCommand("docker", [
+    "network", "ls", "--filter", "name=pegas-net-", "--format", "{{.Name}}",
+  ]);
+  if (!listed.success) return;
+  const networks = listed.stdout
+    .split(/\s+/)
+    .filter((name) => name.startsWith("pegas-net-"));
+  for (const network of networks) {
+    await connectContainerToNetwork("pegas-gateway", network, "pegas-gateway");
+  }
+}
+
 export async function ensureGatewayContainer(gatewayDir: string): Promise<CommandResult> {
   await ensureGatewayFiles(gatewayDir);
 
@@ -275,6 +294,8 @@ export async function ensureGatewayContainer(gatewayDir: string): Promise<Comman
       encoding: "utf8",
       stdio: ["pipe", "pipe", "pipe"],
     });
+    // issue: reconnect to project networks lost on container recreation.
+    await attachGatewayToExistingProjectNetworks();
     return { success: true, stdout: "", stderr: "" };
   } catch (error: any) {
     const stdout = (error?.stdout || "").toString().trim();

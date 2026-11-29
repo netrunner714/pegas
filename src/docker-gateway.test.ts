@@ -124,6 +124,21 @@ describe("shared gateway container management", () => {
     expect(compose).not.toContain("image: caddy:2-alpine");
   });
 
+
+  it("после пересоздания восстанавливает подключения ко всем сетям проектов", async () => {
+    fs.writeFileSync(path.join(gatewayDir, "compose.yml"), "services: {}\n");
+    const connections: string[][] = [];
+    execFileImpl = (cmd, args) => {
+      if (args[0] === "network" && args[1] === "inspect") return '[{"Driver":"bridge","Internal":false}]';
+      if (args[0] === "network" && args[1] === "ls") return "pegas-net-a\npegas-net-b\npegas-network\n";
+      if (args[0] === "network" && args[1] === "connect") { connections.push(args); return ""; }
+      return "";
+    };
+    const res = await ensureGatewayContainer(gatewayDir);
+    expect(res.success).toBe(true);
+    expect(connections.map((args) => args[args.length - 2])).toEqual(["pegas-net-a", "pegas-net-b"]);
+  });
+
   it("does not overwrite an existing gateway Caddyfile", async () => {
     fs.writeFileSync(path.join(gatewayDir, "compose.yml"), "services: {}\n");
     fs.writeFileSync(path.join(gatewayDir, "Caddyfile"), "# custom\n");
