@@ -802,6 +802,8 @@ describe("pegas deploy --dry-run (рид-онли валидация)", () => {
     expect(json.domains).toEqual(["dryrun.localhost", "www.dryrun.localhost"]);
     // compose config действительно вызван
     expect(spy).toHaveBeenCalled();
+    // issue #4: dry-run не создаёт каталоги и не пишет маршруты.
+    expect(await fs.readdir(tmpGateway)).toEqual([]);
   });
 
   it("docker compose config провален → статус invalid, exit до мутаций", async () => {

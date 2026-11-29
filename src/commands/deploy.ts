@@ -295,7 +295,7 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
   } catch {}
   const gatewayDir = await findGatewayDir(options.gatewayDir);
   const confDir = getConfDir(gatewayDir);
-  await fs.mkdir(confDir, { recursive: true });
+  // issue #4: dry-run не создаёт каталоги; conf.d нужен только реальному запуску.
 
   const strictDns = options.strictDns ?? false;
   const skipDnsCheck = options.skipDnsCheck ?? false;
@@ -438,6 +438,7 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
   }
 
   if (!options.skipUp) {
+    await fs.mkdir(confDir, { recursive: true });
     if (!isJson) console.log(`\n🚀 [1/3] Starting project containers for scenario '${env}'...`);
     const primaryDomain = requestedDomains[0] || "";
     const deployEnv = {

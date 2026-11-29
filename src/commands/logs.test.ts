@@ -8,6 +8,7 @@ import { PegasContract } from "../types.js";
 const followLogsCalls: any[] = [];
 let psContainersOutput = "container-123\n";
 let throwInFollow = false;
+let psFilters: string[] = [];
 
 const childProcessMock = {
   execFile: Object.assign(
@@ -19,6 +20,7 @@ const childProcessMock = {
   ),
   execFileSync: (cmd: string, args: string[]) => {
     if (cmd === "docker" && args[0] === "ps") {
+      psFilters = args.filter((arg) => arg.startsWith("label="));
       return psContainersOutput;
     }
     return "";
@@ -71,6 +73,7 @@ describe("pegas logs", () => {
     fs.writeFileSync(path.join(projectRoot, "pegas.json"), JSON.stringify(validContract, null, 2));
     followLogsCalls.length = 0;
     psContainersOutput = "container-123\n";
+    psFilters = [];
     throwInFollow = false;
   });
 
@@ -146,6 +149,22 @@ describe("pegas logs", () => {
     expect(jsonOutput.status).toBe("not_running");
     expect(jsonOutput.environment).toBe("development");
     expect(followLogsCalls.length).toBe(0);
+  });
+
+  it("discovers containers by labels the runtime actually emits (pegas.scenario, issue #3)", async () => {
+    const logs: string[] = [];
+    const origLog = console.log;
+    console.log = (...args) => logs.push(args.join(" "));
+    try {
+      await handleLogs({ cwd: projectRoot, env: "development", service: "web" });
+    } finally {
+      console.log = origLog;
+    }
+
+    expect(psFilters.some((f) => f.startsWith("label=pegas.project="))).toBe(true);
+    expect(psFilters).toContain("label=pegas.scenario=development");
+    expect(psFilters).toContain("label=pegas.service=web");
+    expect(psFilters.some((f) => f.startsWith("label=pegas.environment="))).toBe(false);
   });
 
   it("streams logs with follow=false and default tail=100", async () => {

@@ -93,6 +93,33 @@ describe("runtime-compose v3: манифест сценария", () => {
     expect(typeof web.environment.PEGAS_SECRETS).toBe("string");
   });
 
+  it("secrets: значения из .env попадают в environment контейнера (issue #2)", () => {
+    const { manifest } = createRuntimeCompose(contract(), {
+      projectRoot,
+      projectId: "myapp",
+      environment: "stage",
+      secretValues: { SESSION_SECRET: "sess-value", API_KEY: "api-value" },
+    });
+    const web = manifest.services.web as any;
+    expect(web.environment.SESSION_SECRET).toBe("sess-value");
+    expect(web.environment.PEGAS_SECRETS).toBe("SESSION_SECRET");
+    const api = manifest.services.api as any;
+    expect(api.environment.API_KEY).toBe("api-value");
+    expect(api.environment.PEGAS_SECRETS).toBe("API_KEY");
+  });
+
+  it("secrets: пустое значение не подменяется и не попадает в манифест", () => {
+    const { manifest } = createRuntimeCompose(contract(), {
+      projectRoot,
+      projectId: "myapp",
+      environment: "stage",
+      secretValues: { SESSION_SECRET: "" },
+    });
+    const web = manifest.services.web as any;
+    expect(web.environment.SESSION_SECRET).toBeUndefined();
+    expect(web.environment.PEGAS_SECRETS).toBe("SESSION_SECRET");
+  });
+
   it("ports пробрасываются как есть; port логический — как expose", () => {
     const { manifest } = createRuntimeCompose(contract(), { projectRoot, projectId: "myapp", environment: "development" });
     const redis = manifest.services.redis as any;

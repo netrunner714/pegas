@@ -63,7 +63,7 @@ export async function handleLogs(options: LogsOptions = {}): Promise<void> {
   // Check if containers exist for this project and environment
   const filters = [
     `label=pegas.project=${projectId}`,
-    `label=pegas.environment=${targetEnv}`,
+    `label=pegas.scenario=${targetEnv}`, // issue #3: runtime ставит pegas.scenario, не environment
   ];
   if (service) {
     filters.push(`label=pegas.service=${service}`);
