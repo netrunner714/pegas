@@ -48,7 +48,7 @@ export const GLOBAL_OPTIONS: CliOptionDef[] = [
 export const COMMANDS: CliCommandDef[] = [
   {
     name: "init",
-    summary: "Scaffold Pegas files: AGENTS.md marker block, docs/pegas.md, .pegas/, .gitignore entries (pegas.json is NOT created)",
+    summary: "Scaffold Pegas files: AGENTS.md marker block, .pegas/, .gitignore entries (pegas.json is NOT created)",
     usage: "init [options]",
     options: [
       {

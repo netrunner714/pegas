@@ -8,7 +8,7 @@
 
 ### `pegas init [options]`
 
-Скаффолдер Pegas: маркерный блок AGENTS.md, docs/pegas.md, .pegas/ и записи .gitignore. Контракт pegas.json НЕ создаётся — его пишут руками рядом с проектом
+Скаффолдер Pegas: маркерный блок AGENTS.md, .pegas/ и записи .gitignore. Контракт pegas.json НЕ создаётся — его пишут руками рядом с проектом
 
 Флаги:
 

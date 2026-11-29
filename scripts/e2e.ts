@@ -239,24 +239,20 @@ async function runUnifiedE2E() {
     }
     logSuccess("'pegas init' executed with code 0");
 
-    // v3: init НЕ должен переписывать контракт — только писать docs/pegas.md и .gitignore-гигиену
+    // init не переписывает контракт — только AGENTS-блок и .gitignore-гигиену
     const contractRaw = await fs.readFile(path.join(surgeryDir, "pegas.json"), "utf-8");
     if (JSON.parse(contractRaw).projectName === "surgery-demo-app") {
-      throw new Error("v3 violation: pegas init mutated pegas.json (projectName was injected)");
+      throw new Error("violation: pegas init mutated pegas.json (projectName was injected)");
     }
     logSuccess("Contract preserved: init did not rewrite pegas.json (thin init semantics)");
 
-    // docs/pegas.md: каноничный шаблон docsPegasMd() — суть Pegas, контракт, dev-цикл; без compose-surgery
-    const docsMd = await fs.readFile(path.join(surgeryDir, "docs", "pegas.md"), "utf-8");
-    if (!docsMd.includes("# Pegas")) throw new Error("docs/pegas.md: title missing");
-    if (!docsMd.includes("## Контракт pegas.json")) throw new Error("docs/pegas.md: contract section missing");
-    if (!docsMd.includes("## Dev-цикл")) throw new Error("docs/pegas.md: dev cycle section missing");
-    // Имя в docs — из package.json проекта (pegas.json имени не содержит)
-    if (!docsMd.includes("Проект: `surgery-demo-app`")) throw new Error("docs/pegas.md: project name missing");
-    if (docsMd.includes("expose:")) {
-      throw new Error("docs/pegas.md still documents compose surgery (removed in v3)");
+    // AGENTS.md: канонический блок Pegas
+    const agentsMd = await fs.readFile(path.join(surgeryDir, "AGENTS.md"), "utf-8");
+    if (!agentsMd.includes("<!-- BEGIN:pegas-rules -->")) {
+      throw new Error("AGENTS.md: pegas-rules marker missing");
     }
-    logSuccess("docs/pegas.md written: canonical contract documentation, no compose-surgery references");
+    if (!agentsMd.includes("pegas check")) throw new Error("AGENTS.md: pegas rule block incomplete");
+    logSuccess("AGENTS.md written: canonical Pegas rules, no docs/pegas.md duplication");
 
     // .gitignore-гигиена: манифесты эфемерны и не коммитятся
     const gitignoreContent = await fs.readFile(path.join(surgeryDir, ".gitignore"), "utf-8");

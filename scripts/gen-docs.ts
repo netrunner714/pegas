@@ -25,7 +25,7 @@ const LLMS_PATH = path.join(REPO_ROOT, "llms.txt");
 
 /** Русские описания команд (source of truth по фактам — src/help.ts). */
 const RU_COMMANDS: Record<string, string> = {
-  init: "Скаффолдер Pegas: маркерный блок AGENTS.md, docs/pegas.md, .pegas/ и записи .gitignore. Контракт pegas.json НЕ создаётся — его пишут руками рядом с проектом",
+  init: "Скаффолдер Pegas: маркерный блок AGENTS.md, .pegas/ и записи .gitignore. Контракт pegas.json НЕ создаётся — его пишут руками рядом с проектом",
   update: "Обновляет @netrunner714/pegas до актуальной версии (без --latest — только внутри мажора)",
   connect: "Регистрирует все сервисы сценария в общем шлюзе: host-сервисы через host.docker.internal, docker-сервисы — на scoped-алиас; маршруты [service].[project].localhost",
   disconnect: "Удаляет route-файл разработки из шлюза и останавливает шлюз, если он больше никем не используется",

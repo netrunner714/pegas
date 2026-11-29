@@ -255,30 +255,23 @@ ${bold("EXAMPLES:")}
       allChecksPassed = false;
     }
 
-    // Check 2: docs/pegas.md
-    let docsCreated = false;
+    // Check 2: AGENTS.md marker block
     try {
-      await fs.access(path.join(sandboxDir, "docs", "pegas.md"));
-      docsCreated = true;
-      log(`  ${green("✔")} 2. Agent Guidelines: Successfully generated 'docs/pegas.md'`);
-    } catch {
-      log(`  ${red("✖")} 2. Agent Guidelines: 'docs/pegas.md' was NOT created`);
+      const agents = await fs.readFile(path.join(sandboxDir, "AGENTS.md"), "utf-8");
+      if (!agents.includes("<!-- BEGIN:pegas-rules -->")) throw new Error("marker block missing");
+      log(`  ${green("✔")} 2. Agent Guidelines: AGENTS.md marker block generated`);
+    } catch (err: any) {
+      log(`  ${red("✖")} 2. Agent Guidelines: AGENTS.md block missing: ${err.message}`);
       allChecksPassed = false;
     }
 
-    // Check 3: pegas.json Contract
-    let contractCreated = false;
-    let contractDetails = "";
+    // Check 3: pegas.json must NOT be created by init
     try {
-      const contractRaw = await fs.readFile(path.join(sandboxDir, "pegas.json"), "utf-8");
-      const contract = JSON.parse(contractRaw);
-      contractCreated = true;
-      const sCount = Object.keys(contract.services || {}).length;
-      contractDetails = `projectName='${contract.projectName}', ${sCount} service(s) configured`;
-      log(`  ${green("✔")} 3. Declarative Contract: Scaffolded 'pegas.json' (${contractDetails})`);
-    } catch (err: any) {
-      log(`  ${red("✖")} 3. Declarative Contract: 'pegas.json' missing or invalid JSON: ${err.message}`);
+      await fs.access(path.join(sandboxDir, "pegas.json"));
+      log(`  ${red("✖")} 3. Contract: init unexpectedly created 'pegas.json'`);
       allChecksPassed = false;
+    } catch {
+      log(`  ${green("✔")} 3. Contract: 'pegas.json' not created (manual contract ownership)`);
     }
 
     // Check 4: package.json wrapping

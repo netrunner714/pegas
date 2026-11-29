@@ -69,8 +69,8 @@ flowchart TD
 bunx @netrunner714/pegas init
 ```
 
-`init` — тонкий scaffolder: создаёт `docs/pegas.md` (правила для агентов),
-блок Pegas в AGENTS.md, правит `.gitignore` (`.env*` + `!.env.example` + `.pegas`).
+`init` — тонкий scaffolder: создаёт блок Pegas в AGENTS.md, каталог `.pegas/`
+и правит `.gitignore` (`.env*` + `!.env.example` + `.pegas`).
 Контракт `pegas.json` **не создаётся и не трогается** — его пишет разработчик
 или агент по [схеме](https://pegas.netrunner714.ru/schemas/pegas.json) и эталону `example.json`.
 
@@ -140,7 +140,7 @@ pegas deploy -s production
 
 | Команда | Описание |
 |---|---|
-| `pegas init` | Сгенерировать/обновить артефакты пегаса в репо (docs/pegas.md, AGENTS-блок, .gitignore) |
+| `pegas init` | Сгенерировать/обновить артефакты пегаса в репо (AGENTS-блок, .pegas/, .gitignore) |
 | `pegas check` | Рид-онли аудит: контракт, секреты, git-гигиена, свежесть артефактов |
 | `pegas connect -s <scenario>` | Объявить маршруты всех сервисов сценария в шлюзе |
 | `pegas disconnect -s <scenario>` | Снять маршруты сценария |

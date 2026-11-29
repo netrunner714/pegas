@@ -2,18 +2,18 @@ import { describe, it, expect } from "bun:test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { handleInit, setupGitignore, setupAgentsMd, PEGAS_AGENT_RULES_MARKER_REGEX , setupDocsPegasMd, docsPegasMd} from "./init.js";
+import { handleInit, setupGitignore, setupAgentsMd, PEGAS_AGENT_RULES_MARKER_REGEX } from "./init.js";
 
 function tmpProject(): Promise<string> {
   return fs.mkdtemp(path.join(os.tmpdir(), "pegas-init-"));
 }
 
 describe("pegas init v3 (тонкий scaffolder)", () => {
-  it("первый запуск: AGENTS.md, docs/pegas.md, .pegas/, .gitignore", async () => {
+  it("первый запуск: AGENTS.md, .pegas/, .gitignore; docs/pegas.md не создаётся", async () => {
     const dir = await tmpProject();
     await handleInit({ cwd: dir, noExit: true });
     expect(await fs.access(path.join(dir, "AGENTS.md")).then(() => true, () => false)).toBe(true);
-    expect(await fs.access(path.join(dir, "docs", "pegas.md")).then(() => true, () => false)).toBe(true);
+    expect(await fs.access(path.join(dir, "docs", "pegas.md")).then(() => true, () => false)).toBe(false);
     expect(await fs.access(path.join(dir, ".pegas")).then(() => true, () => false)).toBe(true);
     const gi = await fs.readFile(path.join(dir, ".gitignore"), "utf-8");
     expect(gi).toContain(".pegas");
@@ -79,31 +79,6 @@ describe("pegas init v3 (тонкий scaffolder)", () => {
     const content = await fs.readFile(path.join(dir, "AGENTS.md"), "utf-8");
     expect(content).not.toContain("старые правила v2");
     expect(content).toContain("pegas check");
-  });
-});
-
-describe("init: docs/pegas.md обновляется до канона (refresh при апдейте зависимости)", () => {
-  it("отличающийся docs перезаписывается, action отражает обновление", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "pegas-init-doc-"));
-    await fs.mkdir(path.join(dir, "docs"), { recursive: true });
-    await fs.writeFile(path.join(dir, "docs", "pegas.md"), "# Pegas (старая версия доки)\n");
-    const action = await setupDocsPegasMd(dir, "docproj");
-    expect(action).toContain("Обновлён");
-    const fresh = await fs.readFile(path.join(dir, "docs", "pegas.md"), "utf-8");
-    expect(fresh).toBe(docsPegasMd("docproj"));
-  });
-
-  it("каноничный docs не трогается (null)", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "pegas-init-doc2-"));
-    await fs.mkdir(path.join(dir, "docs"), { recursive: true });
-    await fs.writeFile(path.join(dir, "docs", "pegas.md"), docsPegasMd("docproj"));
-    expect(await setupDocsPegasMd(dir, "docproj")).toBeNull();
-  });
-
-  it("отсутствующий docs создаётся", async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "pegas-init-doc3-"));
-    const action = await setupDocsPegasMd(dir, "docproj");
-    expect(action).toContain("Создан");
   });
 });
 

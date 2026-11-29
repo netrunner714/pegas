@@ -20,7 +20,7 @@ export interface RepoAuditResult {
   contract?: PegasContract;
   secretsCheck?: import("../secrets.js").SecretsCheckResult;
   gitignoreIssues: string[];
-  /** Свежесть AGENTS.md-блока и docs/pegas.md против канона установленного пегаса (детектор, не мутатор). */
+  /** Свежесть AGENTS.md-блока против канона установленного пегаса (детектор, не мутатор). */
   artifactIssues: string[];
   /**
    * Dev-конфигурация Next.js: покрытие доменов шлюза в `allowedDevOrigins`
@@ -174,16 +174,14 @@ export async function auditRepository(
       warnings.push("Легаси-конфиг шлюза в репо: " + list + " (объявите домены через pegas.json).");
     }
   }
-  // 4. Свежесть артефактов: AGENTS.md-блок + docs/pegas.md против канона установленного CLI
+  // 4. Свежесть артефактов: AGENTS.md-блок против канона установленного CLI
   let artifactIssues: string[] = [];
-  if (contract && typeof contract.projectName === "string") {
-    try {
-      const { auditProjectArtifacts } = await import("./init.js");
-      artifactIssues = await auditProjectArtifacts(projectRoot, contract.projectName);
-      warnings.push(...artifactIssues);
-    } catch {
-      // init.js недоступен — аудит артефактов пропускается тихо (не блокирует чек)
-    }
+  try {
+    const { auditProjectArtifacts } = await import("./init.js");
+    artifactIssues = await auditProjectArtifacts(projectRoot);
+    warnings.push(...artifactIssues);
+  } catch {
+    // init.js недоступен — аудит артефактов пропускается тихо (не блокирует чек)
   }
 
   // 5. Next.js: allowedDevOrigins против dev-доменов шлюза (issue #28).
@@ -280,7 +278,7 @@ export async function handleCheck(options: CheckOptions = {}): Promise<void> {
       console.log(`     - ${gi}`);
     }
   }
-  // 4. Свежесть артефактов (AGENTS.md / docs/pegas.md)
+  // 4. Свежесть артефактов (AGENTS.md)
   if (result.artifactIssues.length > 0) {
     console.log(`\n  ⚠️  Артефакты Pegas (pegas init обновит идемпотентно):`);
     for (const ai of result.artifactIssues) {
