@@ -94,7 +94,7 @@ export const COMMANDS: CliCommandDef[] = [
   },
   {
     name: "upgrade",
-    summary: "Upgrade the global pegas installation on this machine (bun add -g / npm install -g)",
+    summary: "Upgrade the globally installed Pegas CLI on this machine (bun add -g / npm install -g)",
     usage: "upgrade [options]",
     options: [
       {

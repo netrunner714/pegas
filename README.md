@@ -55,7 +55,7 @@ flowchart TD
 * **Сценарии вместо окружений**: `scenarios: ["development", "stage", "production"]` — явный список; сценарий выбирается только флагом `-s` при запуске. Ветвления по средам в коде запрещены.
 * **Разделение команд**: `pegas connect -s <scenario>` объявляет маршруты всех сервисов сценария (host и docker), `pegas deploy -s <scenario>` поднимает только docker-сервисы и не пишет маршруты.
 * **Анти-хайджекинг**: деплой блокируется, если домен уже закреплён за другим проектом.
-* **Zero 502**: шлюз переключает трафик на новый контейнер только после успешных healthcheck-проб.
+* **Health-gated readiness**: перед обновлением маршрутов deploy ждёт healthcheck контейнера. Для single-instance сервисов пересоздание контейнера всё ещё даёт короткое окно — blue-green пока не реализован (issue #8).
 * **Автобэкап PostgreSQL**: поле `backup` в контракте добавляет сайдкар с `pg_dump -Fc` и named-volume — без cron и systemd на хосте. Политика задаётся в `pegas.json`, см. [справочник контракта](docs/reference/contract.md#автобэкап-postgresql).
 * **Zero Dependencies**: чистый TypeScript для Bun/Node 24+, ноль сторонних npm-зависимостей.
 
@@ -145,7 +145,7 @@ pegas deploy -s production
 | `pegas connect -s <scenario>` | Объявить маршруты всех сервисов сценария в шлюзе |
 | `pegas disconnect -s <scenario>` | Снять маршруты сценария |
 | `pegas deploy -s <scenario>` | Поднять docker-сервисы сценария (без маршрутов) |
-| `pegas down -s <scenario>` | Остановить контейнеры; маршруты connect сохраняются |
+| `pegas down [--env <scenario>]` | Остановить контейнеры; маршруты connect сохраняются |
 | `pegas logs -f [service]` | Логи контейнеров (Ctrl+C только отвязывает вывод) |
 | `pegas status` | Дашборд шлюза: контейнеры, маршруты, домены |
 | `pegas types -s <scenario>` | Типизированная обёртка Runtime SDK: ключи сервисов проверяет `tsc` |

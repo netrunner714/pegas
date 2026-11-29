@@ -46,7 +46,7 @@ pegas update --latest
 
 ### `pegas upgrade [options]`
 
-Upgrade the global pegas installation on this machine (bun add -g / npm install -g)
+Upgrade the globally installed Pegas CLI on this machine (bun add -g / npm install -g)
 
 Флаги:
 

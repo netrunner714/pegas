@@ -5,6 +5,16 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [4.3.13] — 2026-11-29
+
+### Added
+
+- **Conformance документации (issue #19).** Тест сверяет наборы полей `pegas.json` в `docs/reference/contract.md` с каноническими списками из кода и проверяет, что каждая команда и флаг из примеров публичной документации объявлены в `help.ts`. Найденные расхождения исправлены (`pegas down -s`, фантомный `pegas reload`, формулировка global install).
+
+### Changed
+
+- **Зафиксированы границы гарантий.** README и architecture больше не обещают «Zero 502»: readiness гарантирует лишь появление новых маршрутов после готовности контейнера, у single-instance обновления остаётся окно (blue-green — issue #8). В `contract.md` добавлен раздел «Ограничения и границы гарантий»: машинный шлюз, dry-run deployability, shared-пулы, protocol, курируемый PSL, отсутствие сетевой изоляции, локальные бэкапы.
+
 ## [4.3.12] — 2026-11-29
 
 ### Fixed

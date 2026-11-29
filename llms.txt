@@ -31,7 +31,7 @@
 ## CLI Usage for Agents
 - `npx @netrunner714/pegas init [options]` (--force, --dry-run, --cwd) — Scaffold Pegas files: AGENTS.md marker block, .pegas/, .gitignore entries (pegas.json is NOT created).
 - `npx @netrunner714/pegas update [options]` (--latest, --cwd) — Update local @netrunner714/pegas dependency in the current project.
-- `npx pegas upgrade [options]` (--latest) — Upgrade the global pegas installation on this machine (bun add -g / npm install -g).
+- `npx pegas upgrade [options]` (--latest) — Upgrade the globally installed Pegas CLI on this machine (bun add -g / npm install -g).
 - `npx pegas connect` (-s, --cwd, --dry-run) — Register all services of a scenario in the shared gateway (host and docker drivers).
 - `npx pegas disconnect` (-s, --cwd) — Remove the route file of a scenario and stop the gateway if unused.
 - `npx pegas logs -f` (-e, -f, -n, --cwd) — Stream or view container logs for development, stage, and production environments.

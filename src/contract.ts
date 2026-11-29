@@ -18,6 +18,11 @@ import {
 
 export const CONTRACT_FILENAME = "pegas.json";
 
+/** Канонические наборы полей контракта — сверяются с документацией в тестах. */
+export const ROOT_CONTRACT_FIELDS = ["$schema", "projectName", "scenarios", "gateway", "services"] as const;
+export const GATEWAY_CONTRACT_FIELDS = ["httpPort", "httpsPort", "admin", "acmeEmail"] as const;
+export const SERVICE_CONTRACT_EXTRA_FIELDS = ["env", "secrets", "egress"] as const;
+
 /** Публичный URL JSON Schema контракта: включает IDE-подсказки в pegas.json. */
 export const CONTRACT_SCHEMA_URL = "https://pegas.netrunner714.ru/schemas/pegas.json";
 
@@ -36,7 +41,7 @@ const SERVICE_NAME_REGEX = /^[a-z0-9][a-z0-9_-]*$/;
 const SHARED_TENANT_NAME_REGEX = /^[a-z_][a-z0-9_]*$/;
 
 /** Сценарные поля сервиса: каждое обязано быть картой по scenarios. */
-const SCENARIO_FIELDS = [
+export const SCENARIO_FIELDS = [
   "runtime", "image", "build", "command", "port", "ports", "domains", "protocol",
   "publicHost", "volumes", "dependsOn", "healthcheck", "cors",
   "scope", "shared", "networkAliases", "backup",

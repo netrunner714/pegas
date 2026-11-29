@@ -23,7 +23,7 @@
 |---|---|---|---|
 | `httpPort` | number | — | Машинный HTTP-порт общего шлюза. Должен совпадать с `PEGAS_GATEWAY_HTTP_PORT` (по умолчанию 80), иначе валидатор отвергает контракт |
 | `httpsPort` | number | — | Машинный HTTPS-порт общего шлюза. Должен совпадать с `PEGAS_GATEWAY_HTTPS_PORT` (по умолчанию 443) |
-| `admin` | boolean | false | Только `false`: Caddy admin endpoint нужен `pegas reload` и слушает loopback; `true` отклоняется |
+| `admin` | boolean | false | Только `false`: Caddy admin endpoint нужен pegas для перезагрузки конфигурации и слушает loopback; `true` отклоняется |
 | `acmeEmail` | string | — | ACME email проекта: site-level `tls { issuer acme { email } }` для публичных доменов. Системный email шлюза задаётся `PEGAS_ACME_EMAIL` |
 
 ## Поля сервиса (`services.<name>`)
@@ -133,4 +133,17 @@
 | `PEGAS_GATEWAY_HTTPS_PORT` | 443 | Хостовый HTTPS-порт |
 | `PEGAS_ACME_EMAIL` | admin@netrunner714.ru | Системный email ACME-аккаунта шлюза; проектный `gateway.<scenario>.acmeEmail` задаёт site-level issuer |
 
-Настройки применяются при создании каталога шлюза; существующие `Caddyfile` и `compose.yml` не перезаписываются. Caddy admin endpoint всегда слушает `localhost:2019`: он нужен `pegas reload` и наружу не публикуется.
+Настройки применяются при создании каталога шлюза; существующие `Caddyfile` и `compose.yml` не перезаписываются. Caddy admin endpoint всегда слушает `localhost:2019`: он нужен pegas для перезагрузки конфигурации и наружу не публикуется.
+
+## Ограничения и границы гарантий
+
+Раздел фиксирует, что Pegas гарантирует, а что остаётся best effort — чтобы документация не обещала больше реализации.
+
+- **Шлюз один на машину.** Порты 80/443, системный ACME email и Caddy admin endpoint — машинные настройки (`PEGAS_GATEWAY_HTTP_PORT`, `PEGAS_GATEWAY_HTTPS_PORT`, `PEGAS_ACME_EMAIL`); контракт лишь сверяется с ними. Существующие `Caddyfile` и `compose.yml` не перезаписываются.
+- **`deploy --dry-run` не подтверждает deployability.** `status: valid` означает структурную валидность: доступность образов, build, конфликты host-портов и readiness в dry-run не проверяются и помечены `not_checked`.
+- **Shared-пулы.** Арендатор живёт в общем инстансе; идентичность учитывает семейство образа и (для расширений) хэш ссылки. Старый безымянный пул с другим образом не используется: deploy завершается ошибкой до запуска.
+- **`protocol` без объявления** выводится по образу (redis/postgresql/http). Для бинарных образов `pegas check` предупреждает, но гарантии протокола нет — объявляйте явно.
+- **Cookie root domain.** Встроенный PSL курируемый, а не полный; неизвестный суффикс трактуется как обычный домен. Для экзотических зон задавайте `PEGAS_COOKIE_DOMAIN`.
+- **Zero-downtime не гарантируется** для single-instance сервисов: при обновлении контейнер пересоздаётся до readiness нового (blue-green — issue #8).
+- **Сетевой изоляции нет.** Проекты разделяют `pegas-network`; алиасы разводят имена, но не запрещают прямые соединения между контейнерами (issue #10).
+- **Автобэкап PostgreSQL в контракте** пишет дампы в named-volume на том же хосте; off-host хранение и алерты — вне области Pegas.
