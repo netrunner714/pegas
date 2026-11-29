@@ -4,7 +4,7 @@ import os from "node:os";
 import child_process from "node:child_process";
 import { createHash } from "node:crypto";
 
-export const PEGAS_CADDY_VERSION = "2.9.1";
+export const PEGAS_CADDY_VERSION = "2.11.9";
 
 /**
  * Опубликованные SHA-512 релизных архивов Caddy (issue #13).
@@ -13,12 +13,12 @@ export const PEGAS_CADDY_VERSION = "2.9.1";
  * подменённый или повреждённый архив не устанавливается.
  */
 export const CADDY_ARCHIVE_CHECKSUMS: Record<string, string> = {
-  "linux:amd64": "0412057ba591c33bdb66034d7f32209619ce635147dac3084c79abcbc118a761145e695199f57c6798d88fab077f2b0d9cb999f52ded904c6d464a4eba202932",
-  "linux:arm64": "80b917c2bd8aa0892f1386ff97af9e776067dd8cdc4793238869aca7e13f7280f89d1799a1fef08b49af92dbd86684c3ba7a38b9d44afc55ef2eeb33b49e1cbd",
-  "linux:armv7": "9650abc74b2a2f014a086536fd52f0c6827adc36e27e82ee3edd8ed2ee82c8bb8f274b5d829be1a809c632214b7d931bd5e760f4cbf87d7d31e3e8ec5f934652",
-  "mac:amd64": "41198e1ddd19ce6266395f740c2332d9bc29a9ad31670bf5692a92f17b4c04c4b90fce21b87e7f206c2c404b90542d58944b50d504d555bf530274f42009c32a",
-  "mac:arm64": "246b4ab9755b584f81db37b640af806161da9e292277b17f4fa4f3da987da8f959d9b4cd763e0721e15f3680f530b445feac5f9ecfbefd33dc41b911eb5c8c45",
-  "windows:amd64": "4f0f85b42015ff2276d08705751472e6a98bdc7fda5ec76dd41b7a0c16fee90af012f1a7beb226164408cfbe656bd3453ed5ccbb596f80c45d0fa1c749fc8da2",
+  "linux:amd64": "0e85544340290a16ce4bfb76fe7d65e9de1bf3a6e67f5ccfff30b30d27ea4c73e078077b7bf3e58ae60b6b12e44327705287059c775bca5782e8ee85ea7edd75",
+  "linux:arm64": "9e5e76d7888542924de2c25353ae87c5f77e2a22c5b1198633cae13688922282e05383d142599205c88d8d80eee5e967d291214d7abce4835329a191b20dd6e0",
+  "linux:armv7": "ea042518bfb5eec5070a3119430263ae920b2d1e878c733a80d3d0ced1168afe5816362f295de46915d651a67f31f4d8a67ac67326f507d90cda71274b8ee689",
+  "mac:amd64": "c36155058098d916a2f3049be3ade6ccb0a1cb0cf3cb50ee8806ea67d5249e567cf053024a5a4d2d50df5ec338c84c52aae1dfb147dfc62cabe1574a36d39282",
+  "mac:arm64": "166a8fdd183dc597ebe3a12d71e2e8eb313ab673ae8d3e286cb92bb0078d04233c23347543f7d7e8285b44136416e6718b0d106afe973de8ede4d81b6809c6bb",
+  "windows:amd64": "98753d5d42650383d00619ac70917a217141f9e92314185bf6c1b8b439cfcfdf8393da0ebb4675c8cb3b23d29a19aabe99dc5aca64fa1bfc3a1ba22509b06871",
 };
 
 /** Ожидаемая SHA-512 архива; undefined — комбинация не закреплена (fail closed). */
@@ -76,7 +76,7 @@ export function getCaddyBinaryNames(
 export function getCaddyReleaseInfo(
   platform = process.platform,
   arch = process.arch,
-  version = "2.9.1"
+  version = "2.11.9"
 ): { plat: string; arch: string; ext: string; filename: string; url: string } {
   const platformMap: Record<string, string> = {
     linux: "linux",
@@ -201,7 +201,7 @@ export async function findOrDownloadCaddy(options: FindCaddyOptions = {}): Promi
 
   if (!options.skipCache) {
     // 4. Check managed cached binary in ~/.pegas/bin/
-    // 4a. First check versioned binary: ~/.pegas/bin/caddy-v2.9.1
+    // 4a. First check versioned binary: ~/.pegas/bin/caddy-v<version>
     try {
       await fs.access(homeVersionedBinary);
       if (checkCaddyVersion(homeVersionedBinary)) {

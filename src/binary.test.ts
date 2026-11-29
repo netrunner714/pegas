@@ -17,14 +17,14 @@ import { createHash } from "node:crypto";
 
 describe("caddy binary resolution", () => {
   it("getCaddyBinaryNames generates versioned and plain binary names", () => {
-    expect(PEGAS_CADDY_VERSION).toBe("2.9.1");
+    expect(PEGAS_CADDY_VERSION).toBe("2.11.9");
 
-    const linuxNames = getCaddyBinaryNames("2.9.1", "linux");
-    expect(linuxNames.versionedName).toBe("caddy-v2.9.1");
+    const linuxNames = getCaddyBinaryNames("2.11.9", "linux");
+    expect(linuxNames.versionedName).toBe("caddy-v2.11.9");
     expect(linuxNames.plainName).toBe("caddy");
 
-    const winNames = getCaddyBinaryNames("2.9.1", "win32");
-    expect(winNames.versionedName).toBe("caddy-v2.9.1.exe");
+    const winNames = getCaddyBinaryNames("2.11.9", "win32");
+    expect(winNames.versionedName).toBe("caddy-v2.11.9.exe");
     expect(winNames.plainName).toBe("caddy.exe");
   });
 
@@ -68,26 +68,26 @@ describe("caddy binary resolution", () => {
   });
   it("getCaddyReleaseInfo maps platform and architecture correctly", () => {
     const linuxX64 = getCaddyReleaseInfo("linux", "x64");
-    expect(linuxX64.filename).toBe("caddy_2.9.1_linux_amd64.tar.gz");
-    expect(linuxX64.url).toContain("v2.9.1/caddy_2.9.1_linux_amd64.tar.gz");
+    expect(linuxX64.filename).toBe("caddy_2.11.9_linux_amd64.tar.gz");
+    expect(linuxX64.url).toContain("v2.11.9/caddy_2.11.9_linux_amd64.tar.gz");
 
     const linuxArm64 = getCaddyReleaseInfo("linux", "arm64");
-    expect(linuxArm64.filename).toBe("caddy_2.9.1_linux_arm64.tar.gz");
+    expect(linuxArm64.filename).toBe("caddy_2.11.9_linux_arm64.tar.gz");
 
     const linuxArm = getCaddyReleaseInfo("linux", "arm");
-    expect(linuxArm.filename).toBe("caddy_2.9.1_linux_armv7.tar.gz");
+    expect(linuxArm.filename).toBe("caddy_2.11.9_linux_armv7.tar.gz");
 
     const macArm = getCaddyReleaseInfo("darwin", "arm64");
-    expect(macArm.filename).toBe("caddy_2.9.1_mac_arm64.tar.gz");
+    expect(macArm.filename).toBe("caddy_2.11.9_mac_arm64.tar.gz");
 
     const macX64 = getCaddyReleaseInfo("darwin", "x64");
-    expect(macX64.filename).toBe("caddy_2.9.1_mac_amd64.tar.gz");
+    expect(macX64.filename).toBe("caddy_2.11.9_mac_amd64.tar.gz");
 
     const winX64 = getCaddyReleaseInfo("win32", "x64");
-    expect(winX64.filename).toBe("caddy_2.9.1_windows_amd64.zip");
+    expect(winX64.filename).toBe("caddy_2.11.9_windows_amd64.zip");
 
     const winArm64 = getCaddyReleaseInfo("win32", "arm64");
-    expect(winArm64.filename).toBe("caddy_2.9.1_windows_arm64.zip");
+    expect(winArm64.filename).toBe("caddy_2.11.9_windows_arm64.zip");
 
     expect(() => getCaddyReleaseInfo("freebsd", "x64")).toThrow("Unsupported platform");
     expect(() => getCaddyReleaseInfo("linux", "s390x")).toThrow("Unsupported platform or architecture");
