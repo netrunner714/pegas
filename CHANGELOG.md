@@ -5,6 +5,13 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [4.3.6] — 2026-11-29
+
+### Changed
+
+- **Supply chain Caddy (issue #13).** Скачиваемый релизный архив проверяется по SHA-512 из закреплённой в коде таблицы `CADDY_ARCHIVE_CHECKSUMS` (linux/mac/windows, amd64/arm64/armv7); при несовпадении или отсутствии пина установка отклоняется, архив не распаковывается. В логе установки виден префикс хэша.
+- **Образ шлюза зафиксирован по версии.** `caddy:2-alpine` заменён на `caddy:<PEGAS_CADDY_VERSION>-alpine`; `pegas status` показывает используемый образ (текстом и в JSON), а `docs/explanation/architecture.md` больше не утверждает, что шлюз запускается из локального бинарника.
+
 ## [4.3.5] — 2026-11-29
 
 ### Changed

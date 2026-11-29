@@ -39,6 +39,7 @@ const {
   getGatewayContainerStatus,
   validateCaddyConfig,
   reloadCaddyConfig,
+  PEGAS_GATEWAY_IMAGE,
 } = await import("./docker.js");
 
 
@@ -109,6 +110,18 @@ describe("shared gateway container management", () => {
       if (prevHttps === undefined) delete process.env.PEGAS_GATEWAY_HTTPS_PORT; else process.env.PEGAS_GATEWAY_HTTPS_PORT = prevHttps;
       if (prevEmail === undefined) delete process.env.PEGAS_ACME_EMAIL; else process.env.PEGAS_ACME_EMAIL = prevEmail;
     }
+  });
+
+  it("issue #13: образ шлюза закреплён по версии, а не плавающим тегом", async () => {
+    execFileImpl = (cmd, args) => {
+      if (args[0] === "network" && args[1] === "inspect") return '[{"Driver":"bridge","Internal":false}]';
+      return "";
+    };
+    await ensureGatewayContainer(gatewayDir);
+    const compose = fs.readFileSync(path.join(gatewayDir, "compose.yml"), "utf-8");
+    expect(compose).toContain(`image: ${PEGAS_GATEWAY_IMAGE}`);
+    expect(PEGAS_GATEWAY_IMAGE).toMatch(/^caddy:\d+\.\d+\.\d+-alpine$/);
+    expect(compose).not.toContain("image: caddy:2-alpine");
   });
 
   it("does not overwrite an existing gateway Caddyfile", async () => {

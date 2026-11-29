@@ -10,7 +10,10 @@ import {
   PEGAS_CADDY_VERSION,
   isCaddyVersionCompatible,
   checkCaddyVersion,
+  CADDY_ARCHIVE_CHECKSUMS,
+  verifyCaddyArchive,
 } from "./binary.js";
+import { createHash } from "node:crypto";
 
 describe("caddy binary resolution", () => {
   it("getCaddyBinaryNames generates versioned and plain binary names", () => {
@@ -165,6 +168,13 @@ describe("caddy binary resolution", () => {
     const origLog = console.log;
     console.log = (...args) => logs.push(args.join(" "));
 
+    // issue #13: тест подставляет собственный архив, поэтому на время теста
+    // закрепляем его SHA-512 вместо хэша официального релиза.
+    const release = getCaddyReleaseInfo(process.platform, process.arch);
+    const checksumKey = `${release.plat}:${release.arch}`;
+    const originalChecksum = CADDY_ARCHIVE_CHECKSUMS[checksumKey];
+    CADDY_ARCHIVE_CHECKSUMS[checksumKey] = createHash("sha512").update(tarBuffer).digest("hex");
+
     try {
       globalThis.fetch = async () =>
         new Response(tarBuffer, {
@@ -189,6 +199,8 @@ describe("caddy binary resolution", () => {
     } finally {
       globalThis.fetch = origFetch;
       console.log = origLog;
+      if (originalChecksum === undefined) delete CADDY_ARCHIVE_CHECKSUMS[checksumKey];
+      else CADDY_ARCHIVE_CHECKSUMS[checksumKey] = originalChecksum;
       await fs.rm(tmpDir, { recursive: true, force: true });
       await fs.rm(tarDir, { recursive: true, force: true });
     }
@@ -328,4 +340,42 @@ describe("caddy binary resolution", () => {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("issue #13: checksums покрывают все поддерживаемые комбинации платформ", () => {
+    // Ровно те архивы, которые публикует upstream и которые поддержаны Pegas.
+    const supported = ["linux:amd64", "linux:arm64", "linux:armv7", "mac:amd64", "mac:arm64", "windows:amd64"];
+    for (const key of supported) {
+      expect(CADDY_ARCHIVE_CHECKSUMS[key]?.length).toBe(128);
+    }
+    expect(Object.keys(CADDY_ARCHIVE_CHECKSUMS).sort()).toEqual([...supported].sort());
+  });
+
+  it("issue #13: повреждённый архив отклоняется, неподписанная версия — тоже", () => {
+    const info = getCaddyReleaseInfo("linux", "x64", PEGAS_CADDY_VERSION);
+    expect(() => verifyCaddyArchive(PEGAS_CADDY_VERSION, info.plat, info.arch, Buffer.from("tampered")))
+      .toThrow(/checksum mismatch/);
+    expect(() => verifyCaddyArchive("0.0.0", info.plat, info.arch, Buffer.from("x")))
+      .toThrow(/No pinned SHA-512/);
+  });
+
+  it("issue #13: скачивание с несовпавшим хэшем не устанавливает бинарник", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "pegas-download-bad-"));
+    const origFetch = globalThis.fetch;
+    const logs: string[] = [];
+    const origLog = console.log;
+    console.log = (...args) => logs.push(args.join(" "));
+    try {
+      globalThis.fetch = async () => new Response(Buffer.from("not the official archive"), { status: 200 });
+      await expect(
+        findOrDownloadCaddy({ cacheDir: tmpDir, skipCache: true, skipMirror: true, silent: true })
+      ).rejects.toThrow(/checksum mismatch/);
+      const { versionedName } = getCaddyBinaryNames();
+      expect(await fs.access(path.join(tmpDir, versionedName)).then(() => true).catch(() => false)).toBe(false);
+    } finally {
+      globalThis.fetch = origFetch;
+      console.log = origLog;
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
 });

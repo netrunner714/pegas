@@ -3,6 +3,7 @@ import fsSync from "node:fs";
 import path from "node:path";
 import net from "node:net";
 import { findGatewayDir, findProjectRoot, getConfDir } from "../gateway.js";
+import { PEGAS_GATEWAY_IMAGE } from "../docker.js";
 import { CONTRACT_FILENAME } from "../contract.js";
 import {
   checkDocker,
@@ -906,6 +907,7 @@ export async function handleStatus(options: StatusOptions = {}): Promise<void> {
             compose: composeOk,
             network: { name: "pegas-network", exists: networkOk },
             container: { running: isRunning, details: containerStatus.stdout },
+            image: PEGAS_GATEWAY_IMAGE,
             gatewayDir,
             activeRoutesCount: routes.length,
           },
@@ -948,7 +950,7 @@ export async function handleStatus(options: StatusOptions = {}): Promise<void> {
   console.log(`  Docker Engine:      ${dockerOk ? "✓ Active" : "✗ Offline"}`);
   console.log(`  Docker Compose:     ${composeOk ? "✓ Available" : "✗ Missing"}`);
   console.log(`  Docker Network:     ${networkOk ? "✓ 'pegas-network' exists" : "✗ 'pegas-network' missing"}`);
-  console.log(`  Caddy Container:    ${isRunning ? "✓ Running" : "✗ Stopped or not found"}`);
+  console.log(`  Caddy Container:    ${isRunning ? "✓ Running" : "✗ Stopped or not found"} (${PEGAS_GATEWAY_IMAGE})`);
   console.log(`  Gateway Location:   ${gatewayDir}`);
   // Локальный CA нужен только для *.localhost. Публичные домены обслуживает
   // Let's Encrypt через Caddy — на проде ручной ca install не требуется.

@@ -2,6 +2,13 @@ import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import { PEGAS_CADDY_VERSION } from "./binary.js";
+
+/**
+ * Образ общего шлюза закреплён по версии (issue #13): плавающий `caddy:2-alpine`
+ * позволял незаметно подменить runtime при перезапуске.
+ */
+export const PEGAS_GATEWAY_IMAGE = `caddy:${PEGAS_CADDY_VERSION}-alpine`;
 
 const execFileAsync = promisify(execFile);
 
@@ -145,7 +152,7 @@ export async function ensureGatewayFiles(gatewayDir: string): Promise<void> {
     const compose = [
       "services:",
       "  caddy:",
-      "    image: caddy:2-alpine",
+      `    image: ${PEGAS_GATEWAY_IMAGE}`,
       "    container_name: pegas-gateway",
       "    restart: unless-stopped",
       "    ports:",

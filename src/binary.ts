@@ -2,8 +2,56 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import child_process from "node:child_process";
+import { createHash } from "node:crypto";
 
 export const PEGAS_CADDY_VERSION = "2.9.1";
+
+/**
+ * Опубликованные SHA-512 релизных архивов Caddy (issue #13).
+ * Ключ — "<platform>:<arch>" в терминах getCaddyReleaseInfo. Хэши взяты из
+ * caddy_<version>_checksums.txt официального релиза и зафиксированы в коде:
+ * подменённый или повреждённый архив не устанавливается.
+ */
+export const CADDY_ARCHIVE_CHECKSUMS: Record<string, string> = {
+  "linux:amd64": "0412057ba591c33bdb66034d7f32209619ce635147dac3084c79abcbc118a761145e695199f57c6798d88fab077f2b0d9cb999f52ded904c6d464a4eba202932",
+  "linux:arm64": "80b917c2bd8aa0892f1386ff97af9e776067dd8cdc4793238869aca7e13f7280f89d1799a1fef08b49af92dbd86684c3ba7a38b9d44afc55ef2eeb33b49e1cbd",
+  "linux:armv7": "9650abc74b2a2f014a086536fd52f0c6827adc36e27e82ee3edd8ed2ee82c8bb8f274b5d829be1a809c632214b7d931bd5e760f4cbf87d7d31e3e8ec5f934652",
+  "mac:amd64": "41198e1ddd19ce6266395f740c2332d9bc29a9ad31670bf5692a92f17b4c04c4b90fce21b87e7f206c2c404b90542d58944b50d504d555bf530274f42009c32a",
+  "mac:arm64": "246b4ab9755b584f81db37b640af806161da9e292277b17f4fa4f3da987da8f959d9b4cd763e0721e15f3680f530b445feac5f9ecfbefd33dc41b911eb5c8c45",
+  "windows:amd64": "4f0f85b42015ff2276d08705751472e6a98bdc7fda5ec76dd41b7a0c16fee90af012f1a7beb226164408cfbe656bd3453ed5ccbb596f80c45d0fa1c749fc8da2",
+};
+
+/** Ожидаемая SHA-512 архива; undefined — комбинация не закреплена (fail closed). */
+export function getCaddyArchiveChecksum(
+  version: string,
+  plat: string,
+  arch: string
+): string | undefined {
+  if (version !== PEGAS_CADDY_VERSION) return undefined;
+  return CADDY_ARCHIVE_CHECKSUMS[`${plat}:${arch}`];
+}
+
+/** Проверяет архив до распаковки: нет пина или хэш не совпал — установка отклоняется. */
+export function verifyCaddyArchive(
+  version: string,
+  plat: string,
+  arch: string,
+  archive: Buffer
+): string {
+  const expected = getCaddyArchiveChecksum(version, plat, arch);
+  if (!expected) {
+    throw new Error(
+      `No pinned SHA-512 checksum for Caddy ${version} (${plat}/${arch}); refusing to install an unverified binary.`
+    );
+  }
+  const actual = createHash("sha512").update(archive).digest("hex");
+  if (actual !== expected) {
+    throw new Error(
+      `Caddy archive checksum mismatch for ${version} (${plat}/${arch}): expected ${expected}, got ${actual}. Download rejected.`
+    );
+  }
+  return actual;
+}
 
 export interface FindCaddyOptions {
   silent?: boolean;
@@ -190,7 +238,7 @@ export async function findOrDownloadCaddy(options: FindCaddyOptions = {}): Promi
   }
   await fs.mkdir(primaryCacheDir, { recursive: true });
 
-  const { filename, url } = getCaddyReleaseInfo(process.platform, process.arch, version);
+  const { filename, url, plat, arch } = getCaddyReleaseInfo(process.platform, process.arch, version);
 
   const archivePath = path.join(primaryCacheDir, filename);
 
@@ -200,6 +248,8 @@ export async function findOrDownloadCaddy(options: FindCaddyOptions = {}): Promi
   }
 
   const buffer = Buffer.from(await res.arrayBuffer());
+  // issue #13: неустановленный/подменённый архив не попадает на диск и в распаковку.
+  const archiveDigest = verifyCaddyArchive(version, plat, arch, buffer);
   await fs.writeFile(archivePath, buffer);
 
   // Extract binary
@@ -235,7 +285,7 @@ export async function findOrDownloadCaddy(options: FindCaddyOptions = {}): Promi
   }
 
   if (!options.silent) {
-    console.log(`✓ Caddy v${version} installed to ${targetVersionedBinary}`);
+    console.log(`✓ Caddy v${version} installed to ${targetVersionedBinary} (sha512 ${archiveDigest.slice(0, 16)}…)`);
   }
 
   return targetVersionedBinary;
