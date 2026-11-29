@@ -5,6 +5,12 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [4.3.12] — 2026-11-29
+
+### Fixed
+
+- **connect/disconnect — атомарные транзакции шлюза (issue #14).** Обе команды выполняются под общим runtime-lock, как `deploy`/`down`: route-файл пишется атомарно, затем `caddy validate`, затем reload. Ошибка validate/reload откатывает файл к предыдущей версии (и best-effort перезагружает её); команда возвращает ошибку с `stage`/`restored` и ненулевой код вместо ложного успеха. `disconnect` не трогает файл и не делает reload, если снимать нечего.
+
 ## [4.3.11] — 2026-11-29
 
 ### Added

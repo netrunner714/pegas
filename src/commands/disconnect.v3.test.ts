@@ -18,7 +18,7 @@ describe("pegas disconnect v3", () => {
     const orig = console.log;
     console.log = (...args: unknown[]) => logs.push(args.join(" "));
     try {
-      await handleDisconnect({ cwd: dir, gatewayDir: gwDir, noExit: true, json: true });
+      await handleDisconnect({ cwd: dir, gatewayDir: gwDir, noExit: true, json: true, skipReload: true });
     } finally {
       console.log = orig;
     }

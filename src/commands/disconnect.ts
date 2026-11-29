@@ -1,10 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { findProjectRoot, findGatewayDir, getProjectRouteFilePath, reloadGateway } from "../gateway.js";
+import { findProjectRoot, findGatewayDir, getProjectRouteFilePath } from "../gateway.js";
+import { applyGatewayFileTransaction } from "../gateway-transaction.js";
+import { withRuntimeLock } from "../runtime-lock.js";
 import { CONTRACT_FILENAME, getProjectRuntimeId } from "../contract.js";
 import { stopGatewayIfUnused } from "../docker.js";
 import { PegasContract } from "../types.js";
-import { stripOwnerBlocks, writeRouteFileAtomically } from "../route-merge.js";
+import { stripOwnerBlocks } from "../route-merge.js";
 
 export interface DisconnectOptions {
   cwd?: string;
@@ -16,7 +18,7 @@ export interface DisconnectOptions {
   skipReload?: boolean;
 }
 
-export async function handleDisconnect(options: DisconnectOptions = {}): Promise<void> {
+async function handleDisconnectUnlocked(options: DisconnectOptions = {}): Promise<void> {
   const isJson = options.json ?? false;
   const cwd = options.cwd || process.cwd();
   const projectRoot = (await findProjectRoot(cwd)) || cwd;
@@ -47,15 +49,38 @@ export async function handleDisconnect(options: DisconnectOptions = {}): Promise
     // issue #24: disconnect снимает только connect-блоки (upstream host.docker.internal);
     // deploy-блоки (docker-сервисы) и внешние блоки остаются в общем файле проекта.
     const stripped = stripOwnerBlocks(originalContent, "connect", deployUpstreamPrefix);
-    if (!options.dryRun) {
+    const needsWrite = stripped.content === null || stripped.removedDomains.length > 0;
+    if (!options.dryRun && needsWrite) {
+      // issue #14: снятие блоков — транзакция: validate/reload с rollback.
+      const transaction = await applyGatewayFileTransaction({
+        gatewayDir,
+        filePath: routeFilePath,
+        nextContent: stripped.content,
+        skipReload: options.skipReload,
+      });
+      if (!transaction.success) {
+        if (isJson) {
+          console.log(JSON.stringify({
+            error: "Gateway route transaction failed",
+            stage: transaction.stage,
+            details: transaction.error,
+            restored: transaction.restored,
+          }));
+        } else {
+          console.error(`❌ Gateway route transaction failed (${transaction.stage}): ${transaction.error}`);
+          if (transaction.restored) console.error("   Предыдущая конфигурация восстановлена.");
+        }
+        if (!options.noExit) process.exit(1);
+        return;
+      }
       if (stripped.content === null) {
-        await fs.unlink(routeFilePath).catch(() => {});
         removed = true;
       } else {
-        await writeRouteFileAtomically(routeFilePath, stripped.content);
         keptRouteFile = routeFilePath;
         removed = stripped.removedDomains.length > 0;
       }
+    } else if (!options.dryRun) {
+      keptRouteFile = routeFilePath;
     } else {
       removed = true;
     }
@@ -73,9 +98,6 @@ export async function handleDisconnect(options: DisconnectOptions = {}): Promise
 
   let gatewayStopped = false;
   if (!options.dryRun) {
-    if (removed && !options.skipReload) {
-      await reloadGateway({ gatewayDir, json: isJson, silent: true, exitOnError: false });
-    }
     // Check if gateway is unused now (stops Caddy if no other route files and no project containers)
     const stopRes = await stopGatewayIfUnused(gatewayDir);
     if (stopRes.success && stopRes.stdout.includes("Shared Gateway stopped")) {
@@ -110,4 +132,9 @@ export async function handleDisconnect(options: DisconnectOptions = {}): Promise
       console.log();
     }
   }
+}
+
+export async function handleDisconnect(options: DisconnectOptions = {}): Promise<void> {
+  // issue #14: disconnect сериализуется с deploy/down и другими connect/disconnect.
+  return withRuntimeLock(() => handleDisconnectUnlocked(options));
 }

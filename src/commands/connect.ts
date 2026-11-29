@@ -1,7 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import fsPromises from "node:fs/promises";
-import { findProjectRoot, findGatewayDir, getProjectRouteFilePath, getConfDir, reloadGateway } from "../gateway.js";
+import { findProjectRoot, findGatewayDir, getProjectRouteFilePath, getConfDir } from "../gateway.js";
+import { applyGatewayFileTransaction } from "../gateway-transaction.js";
+import { withRuntimeLock } from "../runtime-lock.js";
 import {
   CONTRACT_FILENAME,
   validatePegasContract,
@@ -11,7 +13,7 @@ import {
 } from "../contract.js";
 import { ensureGatewayContainer } from "../docker.js";
 import { generateCaddyfileSnippet } from "../generator.js";
-import { mergeRouteFile, writeRouteFileAtomically } from "../route-merge.js";
+import { mergeRouteFile } from "../route-merge.js";
 import { buildSdkContext } from "../runtime-compose.js";
 import { classifySharedImage, sharedPoolName } from "../shared-infra.js";
 import { parseCaddyProjectFile } from "./status.js";
@@ -40,7 +42,7 @@ export interface ConnectOptions {
   skipReload?: boolean;
 }
 
-export async function handleConnect(options: ConnectOptions = {}): Promise<void> {
+async function handleConnectUnlocked(options: ConnectOptions = {}): Promise<void> {
   const isJson = options.json ?? false;
   const cwd = options.cwd || process.cwd();
   const projectRoot = (await findProjectRoot(cwd)) || cwd;
@@ -256,9 +258,27 @@ export async function handleConnect(options: ConnectOptions = {}): Promise<void>
       snippets,
     );
     if (merged.content !== null) {
-      await writeRouteFileAtomically(routeFilePath, merged.content);
-      if (!options.skipReload) {
-        await reloadGateway({ gatewayDir, json: isJson, silent: true, exitOnError: false });
+      // issue #14: запись, validate и reload — одна транзакция с rollback.
+      const transaction = await applyGatewayFileTransaction({
+        gatewayDir,
+        filePath: routeFilePath,
+        nextContent: merged.content,
+        skipReload: options.skipReload,
+      });
+      if (!transaction.success) {
+        if (isJson) {
+          console.log(JSON.stringify({
+            error: "Gateway route transaction failed",
+            stage: transaction.stage,
+            details: transaction.error,
+            restored: transaction.restored,
+          }));
+        } else {
+          console.error(`❌ Gateway route transaction failed (${transaction.stage}): ${transaction.error}`);
+          if (transaction.restored) console.error("   Предыдущая конфигурация восстановлена.");
+        }
+        if (!options.noExit) process.exit(1);
+        return;
       }
     }
   }
@@ -342,4 +362,9 @@ export async function handleConnect(options: ConnectOptions = {}): Promise<void>
     }
     console.log();
   }
+}
+
+export async function handleConnect(options: ConnectOptions = {}): Promise<void> {
+  // issue #14: connect сериализуется с deploy/down и другими connect/disconnect.
+  return withRuntimeLock(() => handleConnectUnlocked(options));
 }

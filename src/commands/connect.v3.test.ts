@@ -57,6 +57,35 @@ describe("pegas connect v3", () => {
     expect(content).not.toContain("6379");
   });
 
+
+  it("issue #14: параллельные connect разных проектов не теряют маршруты", async () => {
+    const gwDir = await fs.mkdtemp(path.join(os.tmpdir(), "pegas-connect-conc-gw-"));
+    const makeProject = async (name: string) => {
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), `pegas-connect-${name}-`));
+      const clone = JSON.parse(JSON.stringify(contract));
+      clone.projectName = name;
+      for (const svc of Object.values(clone.services) as any[]) {
+        if (svc.domains?.development) {
+          svc.domains.development = svc.domains.development.map((domain: string) => domain.replace("smoke-app", name));
+        }
+      }
+      await fs.writeFile(path.join(dir, "pegas.json"), JSON.stringify(clone));
+      return dir;
+    };
+    const dirA = await makeProject("parallel-a");
+    const dirB = await makeProject("parallel-b");
+    await Promise.all([
+      handleConnect({ cwd: dirA, gatewayDir: gwDir, skipGatewayEnsure: true, skipReload: true, noExit: true }),
+      handleConnect({ cwd: dirB, gatewayDir: gwDir, skipGatewayEnsure: true, skipReload: true, noExit: true }),
+    ]);
+    const confDir = path.join(gwDir, "conf.d");
+    const files = await fs.readdir(confDir);
+    expect(files).toContain("parallel-a-development.caddy");
+    expect(files).toContain("parallel-b-development.caddy");
+    expect(await fs.readFile(path.join(confDir, "parallel-a-development.caddy"), "utf-8")).toContain("web.parallel-a.localhost");
+    expect(await fs.readFile(path.join(confDir, "parallel-b-development.caddy"), "utf-8")).toContain("web.parallel-b.localhost");
+  });
+
   it("domains без port — контракт отклоняется валидатором ДО генерации (никакого дефолта 3000)", async () => {
     const dir = await tmpProject();
     const broken = JSON.parse(JSON.stringify(contract));
