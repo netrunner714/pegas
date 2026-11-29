@@ -91,11 +91,35 @@ async function findGatewayComposeFile(gatewayDir: string): Promise<string | null
   return null;
 }
 
+function envPort(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 65535) {
+    throw new Error(`${name} должен быть целым числом 1–65535 (получено "${raw}").`);
+  }
+  return value;
+}
+
+/**
+ * Машинные настройки общего шлюза (issue #6). Живут вне контракта проекта:
+ * один шлюз на машину, поэтому порты и ACME email задаются окружением хоста.
+ * Контракт обязан с ними совпадать — это проверяет валидатор.
+ */
+export function gatewayRuntimeSettings(): { httpPort: number; httpsPort: number; acmeEmail: string } {
+  return {
+    httpPort: envPort("PEGAS_GATEWAY_HTTP_PORT", 80),
+    httpsPort: envPort("PEGAS_GATEWAY_HTTPS_PORT", 443),
+    acmeEmail: (process.env.PEGAS_ACME_EMAIL || "admin@netrunner714.ru").trim(),
+  };
+}
+
 /**
  * Первый запуск на сервере: создаёт каталог шлюза со стандартным Caddyfile,
  * Compose-файлом и conf.d. Существующие файлы никогда не перезаписываются.
  */
 export async function ensureGatewayFiles(gatewayDir: string): Promise<void> {
+  const settings = gatewayRuntimeSettings();
   const caddyfilePath = path.join(gatewayDir, "Caddyfile");
   try {
     await fs.access(caddyfilePath);
@@ -103,7 +127,9 @@ export async function ensureGatewayFiles(gatewayDir: string): Promise<void> {
     await fs.mkdir(path.join(gatewayDir, "conf.d"), { recursive: true });
     const caddyfile = [
       "{",
-      "    email admin@netrunner714.ru",
+      `    email ${settings.acmeEmail}`,
+      // Admin endpoint нужен pegas reload; наружу он не публикуется.
+      "    admin localhost:2019",
       "}",
       "",
       "import /etc/caddy/conf.d/*.caddy",
@@ -123,9 +149,9 @@ export async function ensureGatewayFiles(gatewayDir: string): Promise<void> {
       "    container_name: pegas-gateway",
       "    restart: unless-stopped",
       "    ports:",
-      "      - \"80:80\"",
-      "      - \"443:443\"",
-      "      - \"443:443/udp\"",
+      `      - "${settings.httpPort}:80"`,
+      `      - "${settings.httpsPort}:443"`,
+      `      - "${settings.httpsPort}:443/udp"`,
       "    volumes:",
       "      - ./Caddyfile:/etc/caddy/Caddyfile:ro",
       "      - ./conf.d:/etc/caddy/conf.d:ro",

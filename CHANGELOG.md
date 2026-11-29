@@ -5,6 +5,12 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [4.3.5] — 2026-11-29
+
+### Changed
+
+- **Настройки шлюза стали машинными (issue #6).** `httpPort`/`httpsPort` сверяются с `PEGAS_GATEWAY_HTTP_PORT`/`PEGAS_GATEWAY_HTTPS_PORT` и применяются при создании шлюза; расхождение — ошибка контракта, а не молчаливое игнорирование. `acmeEmail` проекта теперь работает: публичные домены получают site-level `tls { issuer acme { email } }`, системный email шлюза задаётся `PEGAS_ACME_EMAIL`. `admin: true` отклоняется: Caddy admin endpoint нужен `pegas reload` и слушает только loopback.
+
 ## [4.3.4] — 2026-11-29
 
 ### Fixed

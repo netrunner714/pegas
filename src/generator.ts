@@ -52,6 +52,19 @@ export function buildCorsOriginRegex(
   return `^https?:\\/\\/(${parts.join("|")})$`;
 }
 
+function isLocalDomain(domain: string): boolean {
+  const clean = domain.toLowerCase();
+  return (
+    clean === "localhost" ||
+    clean.endsWith(".localhost") ||
+    clean.endsWith(".local") ||
+    clean.endsWith(".test") ||
+    clean.endsWith(".internal") ||
+    /^(\d{1,3}\.){3}\d{1,3}$/.test(clean) ||
+    clean.includes(":")
+  );
+}
+
 function isSubdomainOrIp(domain: string): boolean {
   // If IP address
   if (/^(\d{1,3}\.){3}\d{1,3}$/.test(domain) || domain.includes(":")) {
@@ -88,6 +101,7 @@ export function generateCaddyfileSnippet(options: RouteSnippetOptions): string {
     routes,
     cors,
     corsOrigins,
+    acmeEmail,
     allowLocalhost = false,
     meta,
   } = options;
@@ -112,6 +126,17 @@ export function generateCaddyfileSnippet(options: RouteSnippetOptions): string {
 
   // Main domain block
   lines.push(`${domain} {`);
+
+  // issue #6: ACME email проекта применяется к публичным доменам site-level
+  // issuer-ом (глобальный email шлюза остаётся машинным значением).
+  if (acmeEmail && !isLocalDomain(domain)) {
+    lines.push("");
+    lines.push("    tls {");
+    lines.push("        issuer acme {");
+    lines.push(`            email ${acmeEmail}`);
+    lines.push("        }");
+    lines.push("    }");
+  }
 
   // Upstream routing
   if (cors) {

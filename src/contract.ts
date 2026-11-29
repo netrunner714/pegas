@@ -230,9 +230,41 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
       }
       if (typeof gw.httpPort !== "number" || gw.httpPort < 1 || gw.httpPort > 65535) {
         add(`gateway.${scenario}.httpPort`, "Обязательное число 1–65535.");
+      } else {
+        const effectiveHttp = Number(process.env.PEGAS_GATEWAY_HTTP_PORT || 80);
+        if (gw.httpPort !== effectiveHttp) {
+          add(
+            `gateway.${scenario}.httpPort`,
+            `Порт принадлежит общему шлюзу машины: эффективное значение ${effectiveHttp}. Задайте PEGAS_GATEWAY_HTTP_PORT на хосте или приведите контракт к нему.`
+          );
+        }
       }
       if (typeof gw.httpsPort !== "number" || gw.httpsPort < 1 || gw.httpsPort > 65535) {
         add(`gateway.${scenario}.httpsPort`, "Обязательное число 1–65535.");
+      } else {
+        const effectiveHttps = Number(process.env.PEGAS_GATEWAY_HTTPS_PORT || 443);
+        if (gw.httpsPort !== effectiveHttps) {
+          add(
+            `gateway.${scenario}.httpsPort`,
+            `Порт принадлежит общему шлюзу машины: эффективное значение ${effectiveHttps}. Задайте PEGAS_GATEWAY_HTTPS_PORT на хосте или приведите контракт к нему.`
+          );
+        }
+      }
+      if (gw.admin !== undefined) {
+        if (typeof gw.admin !== "boolean") {
+          add(`gateway.${scenario}.admin`, "admin — boolean.");
+        } else if (gw.admin === true) {
+          add(
+            `gateway.${scenario}.admin`,
+            "Caddy admin endpoint нужен pegas reload и доступен только на loopback: внешний admin не поддерживается, оставьте false."
+          );
+        }
+      }
+      if (gw.acmeEmail !== undefined) {
+        const email = gw.acmeEmail;
+        if (typeof email !== "string" || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+          add(`gateway.${scenario}.acmeEmail`, "acmeEmail — адрес электронной почты без пробелов (например ops@example.com).");
+        }
       }
     }
   }

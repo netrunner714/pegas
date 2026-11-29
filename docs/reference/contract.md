@@ -21,10 +21,10 @@
 
 | Поле | Тип | Default | Описание |
 |---|---|---|---|
-| `httpPort` | number | — | HTTP-порт шлюза (обычно 80) |
-| `httpsPort` | number | — | HTTPS-порт шлюза (обычно 443) |
-| `admin` | boolean | false | Админ-эндпоинт Caddy |
-| `acmeEmail` | string | — | Email для Let's Encrypt (prod/stage) |
+| `httpPort` | number | — | Машинный HTTP-порт общего шлюза. Должен совпадать с `PEGAS_GATEWAY_HTTP_PORT` (по умолчанию 80), иначе валидатор отвергает контракт |
+| `httpsPort` | number | — | Машинный HTTPS-порт общего шлюза. Должен совпадать с `PEGAS_GATEWAY_HTTPS_PORT` (по умолчанию 443) |
+| `admin` | boolean | false | Только `false`: Caddy admin endpoint нужен `pegas reload` и слушает loopback; `true` отклоняется |
+| `acmeEmail` | string | — | ACME email проекта: site-level `tls { issuer acme { email } }` для публичных доменов. Системный email шлюза задаётся `PEGAS_ACME_EMAIL` |
 
 ## Поля сервиса (`services.<name>`)
 
@@ -120,3 +120,16 @@
 Расширения схемы — не ломающие (SemVer minor). Ломающие изменения — только major
 с явным планом миграции. Изменение топологии в репо всегда начинается с правки
 `pegas.json`; `pegas check` обязан быть зелёным до коммита.
+
+
+## Машинные настройки шлюза
+
+Общий Caddy-шлюз один на машину, поэтому его порты и системный ACME email живут в окружении хоста, а не в контракте проекта:
+
+| Переменная | Default | Назначение |
+|---|---|---|
+| `PEGAS_GATEWAY_HTTP_PORT` | 80 | Хостовый HTTP-порт; контракт обязан указывать то же значение |
+| `PEGAS_GATEWAY_HTTPS_PORT` | 443 | Хостовый HTTPS-порт |
+| `PEGAS_ACME_EMAIL` | admin@netrunner714.ru | Системный email ACME-аккаунта шлюза; проектный `gateway.<scenario>.acmeEmail` задаёт site-level issuer |
+
+Настройки применяются при создании каталога шлюза; существующие `Caddyfile` и `compose.yml` не перезаписываются. Caddy admin endpoint всегда слушает `localhost:2019`: он нужен `pegas reload` и наружу не публикуется.

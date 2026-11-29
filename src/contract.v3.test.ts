@@ -576,3 +576,39 @@ describe("v3 валидатор: строгая грамматика домен�
     expect(withDomain("приложение.рф")).toEqual([]);
   });
 });
+
+describe("v3 валидатор: gateway settings машинного уровня (issue #6)", () => {
+  function withGateway(mutate: (gw: any) => void) {
+    const c = validContract();
+    for (const scenario of ["development", "stage", "production"]) mutate(c.gateway[scenario]);
+    return c;
+  }
+
+  it("порт, отличный от эффективного порта шлюза машины, — ошибка", () => {
+    const prev = process.env.PEGAS_GATEWAY_HTTP_PORT;
+    process.env.PEGAS_GATEWAY_HTTP_PORT = "8080";
+    try {
+      const c = withGateway((gw) => { gw.httpPort = 80; });
+      expect(validatePegasContract(c).some((i) => i.path.includes("httpPort") && i.message.includes("8080"))).toBe(true);
+      const ok = withGateway((gw) => { gw.httpPort = 8080; });
+      expect(validatePegasContract(ok)).toEqual([]);
+    } finally {
+      if (prev === undefined) delete process.env.PEGAS_GATEWAY_HTTP_PORT;
+      else process.env.PEGAS_GATEWAY_HTTP_PORT = prev;
+    }
+  });
+
+  it("admin: true отклоняется — endpoint только loopback", () => {
+    const c = withGateway((gw) => { gw.admin = true; });
+    expect(validatePegasContract(c).some((i) => i.path.includes("admin") && i.message.includes("loopback"))).toBe(true);
+    const ok = withGateway((gw) => { gw.admin = false; });
+    expect(validatePegasContract(ok)).toEqual([]);
+  });
+
+  it("невалидный acmeEmail отклоняется, корректный принимается", () => {
+    const bad = withGateway((gw) => { gw.acmeEmail = "not-an-email"; });
+    expect(validatePegasContract(bad).some((i) => i.path.includes("acmeEmail"))).toBe(true);
+    const ok = withGateway((gw) => { gw.acmeEmail = "ops@example.com"; });
+    expect(validatePegasContract(ok)).toEqual([]);
+  });
+});

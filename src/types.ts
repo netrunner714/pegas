@@ -269,6 +269,8 @@ export interface RouteSnippetOptions {
   routes?: Record<string, string | { to: string; websocket?: boolean }>;
   cors?: boolean | string[] | import("./types.js").CorsConfig;
   corsOrigins?: string[];
+  /** ACME email проекта: site-level issuer acme (issue #6). */
+  acmeEmail?: string;
   /** Разрешить localhost/127.0.0.1 в CORS: только development (issue #12). */
   allowLocalhost?: boolean;
   /**

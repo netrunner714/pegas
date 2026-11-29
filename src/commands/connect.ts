@@ -177,6 +177,8 @@ export async function handleConnect(options: ConnectOptions = {}): Promise<void>
           noWww: envDomains.some((d) => normalizeDomain(d) === `www.${normDomain}`),
           cors: isCorsEnabled ? (corsValue ?? true) : false,
           corsOrigins: allProjectDomains,
+          // issue #6: ACME email проекта — из gateway-карты сценария.
+          acmeEmail: contract.gateway?.[scenario]?.acmeEmail,
           // issue #12: localhost доверяем только в development.
           allowLocalhost: scenario === "development",
           // issue #30: метаданные маршрута. Владелец — connect для всех драйверов:

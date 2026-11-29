@@ -83,6 +83,34 @@ describe("shared gateway container management", () => {
     expect(fs.readFileSync(path.join(gatewayDir, "Caddyfile"), "utf-8")).toContain("import /etc/caddy/conf.d/*.caddy");
   });
 
+
+  it("issue #6: порты и ACME email шлюза берутся из машинного окружения", async () => {
+    const prevPort = process.env.PEGAS_GATEWAY_HTTP_PORT;
+    const prevHttps = process.env.PEGAS_GATEWAY_HTTPS_PORT;
+    const prevEmail = process.env.PEGAS_ACME_EMAIL;
+    process.env.PEGAS_GATEWAY_HTTP_PORT = "8080";
+    process.env.PEGAS_GATEWAY_HTTPS_PORT = "8443";
+    process.env.PEGAS_ACME_EMAIL = "ops@example.com";
+    try {
+      execFileImpl = (cmd, args) => {
+        if (args[0] === "network" && args[1] === "inspect") return '[{"Driver":"bridge","Internal":false}]';
+        return "";
+      };
+      await ensureGatewayContainer(gatewayDir);
+      const caddyfile = fs.readFileSync(path.join(gatewayDir, "Caddyfile"), "utf-8");
+      const compose = fs.readFileSync(path.join(gatewayDir, "compose.yml"), "utf-8");
+      expect(caddyfile).toContain("email ops@example.com");
+      expect(caddyfile).toContain("admin localhost:2019");
+      expect(compose).toContain('"8080:80"');
+      expect(compose).toContain('"8443:443"');
+      expect(compose).toContain('"8443:443/udp"');
+    } finally {
+      if (prevPort === undefined) delete process.env.PEGAS_GATEWAY_HTTP_PORT; else process.env.PEGAS_GATEWAY_HTTP_PORT = prevPort;
+      if (prevHttps === undefined) delete process.env.PEGAS_GATEWAY_HTTPS_PORT; else process.env.PEGAS_GATEWAY_HTTPS_PORT = prevHttps;
+      if (prevEmail === undefined) delete process.env.PEGAS_ACME_EMAIL; else process.env.PEGAS_ACME_EMAIL = prevEmail;
+    }
+  });
+
   it("does not overwrite an existing gateway Caddyfile", async () => {
     fs.writeFileSync(path.join(gatewayDir, "compose.yml"), "services: {}\n");
     fs.writeFileSync(path.join(gatewayDir, "Caddyfile"), "# custom\n");
