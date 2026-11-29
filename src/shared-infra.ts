@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import child_process from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { SharedTenantConfig } from "./types.js";
 
 /**
@@ -178,9 +178,41 @@ export function classifySharedImage(image: string | undefined): SharedPoolProfil
   return null;
 }
 
-/** Ключ пула: идентичность инстанса (вид, версия, сценарий). */
+/**
+ * Семейство образа внутри вида (issue #34): postgres и его расширения —
+ * разные образы с разными возможностями, поэтому не могут делить контейнер.
+ */
+export type SharedPoolFlavor = "postgres" | "pgvector" | "timescale" | "postgis" | "redis" | "valkey";
+
+export function sharedImageFlavor(image: string | undefined): SharedPoolFlavor | null {
+  if (!image) return null;
+  const raw = image.trim().split("@")[0];
+  const name = (raw.replace(/:[^/]*$/, "").split("/").pop() ?? "").toLowerCase();
+  if (name === "postgres") return "postgres";
+  if (name.startsWith("pgvector")) return "pgvector";
+  if (name.startsWith("timescale")) return "timescale";
+  if (name.startsWith("postgis")) return "postgis";
+  if (name === "redis") return "redis";
+  if (name === "valkey") return "valkey";
+  return null;
+}
+
+/**
+ * Ключ пула: идентичность инстанса.
+ *
+ * Базовые образы сохраняют исторический ключ `<kind>-<version>-<scenario>`:
+ * существующие пулы postgres/redis не должны получить новое имя и пустой том.
+ * Расширенные образы (pgvector, timescale, postgis, valkey) получают в ключ
+ * семейство и короткий хэш точной ссылки на образ: разные образы одной
+ * мажорной версии больше не делят контейнер и том (issue #34).
+ */
 export function sharedPoolKey(profile: SharedPoolProfile, scenario: string): string {
-  return `${profile.kind}-${profile.version}-${scenario}`;
+  const flavor = sharedImageFlavor(profile.image);
+  if (!flavor || flavor === profile.kind) {
+    return `${profile.kind}-${profile.version}-${scenario}`;
+  }
+  const identity = createHash("sha256").update(profile.image).digest("hex").slice(0, 8);
+  return `${profile.kind}-${profile.version}-${flavor}-${identity}-${scenario}`;
 }
 
 /** Имя контейнера и сетевого алиаса пула. */
@@ -384,6 +416,25 @@ export async function ensureSharedPool(
     throw new Error(
       `Не удалось запустить разделяемый пул ${containerName}: ${started.stderr || started.stdout}`
     );
+  }
+
+  // issue #34: расширенный образ не должен молча подключиться к пулу,
+  // созданному под старой (безымянной по образу) идентичностью.
+  const flavor = sharedImageFlavor(profile.image);
+  if (flavor && flavor !== profile.kind) {
+    const legacyName = `pegas-shared-${profile.kind}-${profile.version}-${scenario}`;
+    const legacyInspect = await deps.run("docker", ["inspect", legacyName, "--format", "{{.Config.Image}}"]);
+    if (legacyInspect.success) {
+      const legacyImage = legacyInspect.stdout.trim();
+      if (legacyImage === profile.image.trim()) {
+        throw new Error(
+          `Найден пул ${legacyName}, созданный из ${legacyImage} под старой идентичностью. Данные целы, но имя пула больше не соответствует образу: переименуйте контейнер (docker rename ${legacyName} ${containerName}) и повторите deploy.`
+        );
+      }
+      throw new Error(
+        `Пул ${legacyName} создан из образа ${legacyImage}, а контракт требует ${profile.image}. Разные образы не разделяют контейнер и том: остановите старый пул или используйте отдельный сценарий.`
+      );
+    }
   }
 
   const volume = sharedVolumeName(profile, scenario);

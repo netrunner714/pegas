@@ -6,6 +6,7 @@ import { buildEgressConfig } from "./egress.js";
 import { validatePegasContract, getEnvironmentDomains, getProjectRuntimeId } from "./contract.js";
 import { composeProjectName, containerName, projectNetworkName, runtimeVolumeName } from "./naming.js";
 import { classifySharedImage, sharedPoolName } from "./shared-infra.js";
+import { computeBuildContextFingerprint } from "./build-fingerprint.js";
 import {
   BACKUP_DIR,
   backupPasswordSecret,
@@ -31,6 +32,11 @@ export interface RuntimeComposeOptions {
   environment?: string;
   /** Значения из .env: инжектятся в environment и раскрывают ${PLACEHOLDER}. */
   secretValues?: Record<string, string>;
+  /**
+   * Хэшировать содержимое build context (issue #7). Выключено для read-only
+   * операций, которым нужен только compose-проект (например, pegas logs).
+   */
+  fingerprintBuild?: boolean;
 }
 
 export interface RuntimeComposeResult {
@@ -273,6 +279,14 @@ export function createRuntimeCompose(
     const healthcheck = at(service.healthcheck, scenario);
     const dependsOn = at(service.dependsOn, scenario);
 
+    // issue #7: правка исходников обязана менять тег образа и manifest-hash.
+    const buildContextDir = build
+      ? resolveProjectDirectory(options.projectRoot, build.context, `services.${serviceName}.build.context`)
+      : null;
+    const buildFingerprint = buildContextDir && options.fingerprintBuild !== false
+      ? computeBuildContextFingerprint(buildContextDir, { dockerfile: build?.dockerfile })
+      : null;
+
     let egressConfig: Record<string, unknown> | null = null;
     if (service.egress) {
       const vlessUrl = options.secretValues?.[service.egress.secret];
@@ -294,7 +308,7 @@ export function createRuntimeCompose(
       service: stableValue({ ...service, backup: undefined, runtime: service.runtime }),
       scenario,
       image,
-      build: build ? { ...build } : null,
+      build: build ? { ...build, fingerprint: buildFingerprint } : null,
       command,
       port,
       ports,
@@ -345,7 +359,6 @@ export function createRuntimeCompose(
     };
 
     if (build) {
-      const contextDir = resolveProjectDirectory(options.projectRoot, build.context, `services.${serviceName}.build.context`);
       generated.build = {
         context: path.resolve(options.projectRoot, build.context),
         ...(build.dockerfile ? { dockerfile: build.dockerfile } : {}),
@@ -353,8 +366,8 @@ export function createRuntimeCompose(
         ...(build.args ? { args: build.args } : {}),
       };
       generated.image = `pegas/${options.projectId}/${serviceName.toLowerCase()}:${serviceHash.slice(0, 12)}`;
-      // Контекст обязан существовать — валидация на этапе генерации, не docker build
-      void contextDir;
+      // Контекст обязан существовать — resolveProjectDirectory выше бросает
+      // до генерации манифеста, а не во время docker build.
     } else if (image) {
       generated.image = image;
     }

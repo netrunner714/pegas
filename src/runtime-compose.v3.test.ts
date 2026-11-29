@@ -1,5 +1,7 @@
 import { describe, it, expect } from "bun:test";
 import os from "node:os";
+import fs from "node:fs";
+import path from "node:path";
 import { createRuntimeCompose } from "./runtime-compose.js";
 import { validatePegasContract } from "./contract.js";
 import type { PegasContract } from "./types.js";
@@ -46,7 +48,7 @@ function contract(): PegasContract {
   };
 }
 
-const projectRoot = os.tmpdir();
+const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pegas-compose-fixture-"));
 
 describe("runtime-compose v3: манифест сценария", () => {
   it("футболка: базовый контракт валиден", () => {
@@ -134,6 +136,23 @@ describe("runtime-compose v3: манифест сценария", () => {
     expect(web.image).toMatch(/^pegas\/myapp\/web:[0-9a-f]{12}$/);
   });
 
+  it("issue #7: изменение файла в build context меняет тег образа", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pegas-build-ctx-"));
+    fs.writeFileSync(path.join(dir, "Dockerfile"), "FROM node:24\n");
+    fs.mkdirSync(path.join(dir, "src"));
+    fs.writeFileSync(path.join(dir, "src", "app.ts"), "export const x = 1;\n");
+    const tag = () =>
+      (createRuntimeCompose(contract(), { projectRoot: dir, projectId: "myapp", environment: "production" }).manifest.services.web as any).image;
+    try {
+      const first = tag();
+      expect(tag()).toBe(first);
+      fs.writeFileSync(path.join(dir, "src", "app.ts"), "export const x = 2;\n");
+      expect(tag()).not.toBe(first);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("неизвестный сценарий — явная ошибка, а не фолбэк development", () => {
     expect(() =>
       createRuntimeCompose(contract(), { projectRoot, projectId: "myapp", environment: "preview" }),
@@ -217,7 +236,7 @@ describe("v3: разворачивание pegas:// в манифесте", () =
 
   it("pegas://redis-queue → redis://<projectId>-<scenario>-redis-queue:6379", () => {
     const { manifest } = createRuntimeCompose(discContract, {
-      projectRoot: os.tmpdir(),
+      projectRoot,
       projectId: "prj123",
       environment: "development",
     });
@@ -228,7 +247,7 @@ describe("v3: разворачивание pegas:// в манифесте", () =
 
   it("http-scheme для не-redis/postgres образа", () => {
     const { manifest } = createRuntimeCompose(discContract, {
-      projectRoot: os.tmpdir(),
+      projectRoot,
       projectId: "prj123",
       environment: "development",
     });
@@ -240,7 +259,7 @@ describe("v3: разворачивание pegas:// в манифесте", () =
       env: { API_INTERNAL_URL: { development: "pegas://api", production: "pegas://api" } },
     };
     const { manifest: m2 } = createRuntimeCompose(withApiRef as any, {
-      projectRoot: os.tmpdir(),
+      projectRoot,
       projectId: "prj123",
       environment: "development",
     });
@@ -251,7 +270,7 @@ describe("v3: разворачивание pegas:// в манифесте", () =
     const bad = JSON.parse(JSON.stringify(discContract));
     bad.services.api.env.REDIS_QUEUE_URL = { development: "pegas://ghost", production: "pegas://ghost" };
     expect(() =>
-      createRuntimeCompose(bad as any, { projectRoot: os.tmpdir(), projectId: "prj123", environment: "development" })
+      createRuntimeCompose(bad as any, { projectRoot, projectId: "prj123", environment: "development" })
     ).toThrow("ghost");
   });
 });
@@ -285,7 +304,7 @@ describe("v3: инжект PEGAS_CONTEXT (Runtime SDK, столп 6)", () => {
 
   it("контейнер получает контекст всех сервисов сценария с internalUrl", () => {
     const { manifest } = createRuntimeCompose(discContract, {
-      projectRoot: os.tmpdir(),
+      projectRoot,
       projectId: "prj123",
       environment: "development",
     });
@@ -300,7 +319,7 @@ describe("v3: инжект PEGAS_CONTEXT (Runtime SDK, столп 6)", () => {
 
   it("сценарий переключает контекст: production-домены и внутренние адреса", () => {
     const { manifest } = createRuntimeCompose(discContract, {
-      projectRoot: os.tmpdir(),
+      projectRoot,
       projectId: "prj123",
       environment: "production",
     });
@@ -317,7 +336,7 @@ describe("v3: инжект PEGAS_CONTEXT (Runtime SDK, столп 6)", () => {
       MODE: { development: "dev", production: "prod" },
     };
     const { manifest } = createRuntimeCompose(withEnv as any, {
-      projectRoot: os.tmpdir(),
+      projectRoot,
       projectId: "prj123",
       environment: "production",
     });

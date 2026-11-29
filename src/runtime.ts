@@ -34,7 +34,8 @@ export async function followRuntimeLogs(
   const env: NodeJS.ProcessEnv = isEnv(optionsOrEnv) ? optionsOrEnv : envArg;
 
   const targetEnv = normalizeEnvironment(env.PEGAS_ENV || "development");
-  const generated = createRuntimeCompose(contract, { projectRoot, projectId, environment: targetEnv });
+  // logs нужен только compose-проект: не хэшируем build context на каждом вызове.
+  const generated = createRuntimeCompose(contract, { projectRoot, projectId, environment: targetEnv, fingerprintBuild: false });
   const tailArg = options.tail !== undefined ? String(options.tail) : "100";
 
   // Имя проекта берётся из манифеста, а не вычисляется заново (issue #27):

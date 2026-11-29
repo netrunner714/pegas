@@ -144,6 +144,22 @@ describe("issue #29: идентичность пула", () => {
     expect(sharedVolumeName(redisProfile, "production")).toBe("pegas-shared-redis-7-production-data");
   });
 
+
+  it("issue #34: расширения не делят пул с базовым образом", () => {
+    const postgis: SharedPoolProfile = { kind: "postgres", version: "18", image: "postgis/postgis:18-3.5" };
+    expect(sharedPoolKey(pgProfile, "development")).toBe("postgres-18-development");
+    expect(sharedPoolKey(postgis, "development")).not.toBe(sharedPoolKey(pgProfile, "development"));
+    expect(sharedPoolKey(postgis, "development")).toContain("postgis");
+  });
+
+  it("issue #34: разные сборки одного расширения — разные пулы, тот же образ — один", () => {
+    const a: SharedPoolProfile = { kind: "postgres", version: "18", image: "postgis/postgis:18-3.5" };
+    const b: SharedPoolProfile = { kind: "postgres", version: "18", image: "postgis/postgis:18-3.4" };
+    const aCopy: SharedPoolProfile = { kind: "postgres", version: "18", image: "postgis/postgis:18-3.5" };
+    expect(sharedPoolKey(a, "development")).not.toBe(sharedPoolKey(b, "development"));
+    expect(sharedPoolKey(a, "development")).toBe(sharedPoolKey(aCopy, "development"));
+  });
+
   it("порты по умолчанию соответствуют сервису", () => {
     expect(sharedPoolPort("postgres")).toBe(5432);
     expect(sharedPoolPort("redis")).toBe(6379);
@@ -347,6 +363,56 @@ describe("issue #29: запуск инстанса пула", () => {
     expect(started?.args).toContain("pegas-shared-postgres-18-development");
     // Пересоздание удалило бы том: docker run обязан отсутствовать
     expect(calls.some((c) => c.args[0] === "run")).toBe(false);
+  });
+
+
+  it("issue #34: расширенный образ получает собственный контейнер и том", async () => {
+    const postgis: SharedPoolProfile = { kind: "postgres", version: "18", image: "postgis/postgis:18-3.5" };
+    const { deps, calls } = fakeDocker({ inspect: () => ({ success: false, stdout: "", stderr: "No such object" }) });
+    const res = await ensureSharedPool({ ...deps, stateDir }, { profile: postgis, scenario: "development", publishHostPort: false });
+    expect(res.containerName).toContain("postgis");
+    const run = calls.find((c) => c.args[0] === "run")!;
+    const joined = run.args.join(" ");
+    expect(joined).toContain("postgis/postgis:18-3.5");
+    expect(joined).toContain(sharedVolumeName(postgis, "development"));
+    expect(joined).toContain("postgres-18-postgis-");
+  });
+
+  it("issue #34: старый пул с другим образом — явная ошибка до docker run", async () => {
+    const postgis: SharedPoolProfile = { kind: "postgres", version: "18", image: "postgis/postgis:18-3.5" };
+    const targetName = sharedPoolName(postgis, "development");
+    const { deps, calls } = fakeDocker({
+      inspect: (args) => {
+        const target = args[1];
+        if (target === targetName) return { success: false, stdout: "", stderr: "No such object" };
+        if (target === "pegas-shared-postgres-18-development") {
+          return { success: true, stdout: "postgres:18-alpine\n", stderr: "" };
+        }
+        return { success: false, stdout: "", stderr: "No such object" };
+      },
+    });
+    await expect(
+      ensureSharedPool({ ...deps, stateDir }, { profile: postgis, scenario: "development", publishHostPort: false })
+    ).rejects.toThrow(/Разные образы не разделяют/);
+    expect(calls.some((c) => c.args[0] === "run")).toBe(false);
+  });
+
+  it("issue #34: старый пул с тем же расширенным образом — подсказка о переименовании", async () => {
+    const postgis: SharedPoolProfile = { kind: "postgres", version: "18", image: "postgis/postgis:18-3.5" };
+    const targetName = sharedPoolName(postgis, "development");
+    const { deps } = fakeDocker({
+      inspect: (args) => {
+        const target = args[1];
+        if (target === targetName) return { success: false, stdout: "", stderr: "No such object" };
+        if (target === "pegas-shared-postgres-18-development") {
+          return { success: true, stdout: "postgis/postgis:18-3.5\n", stderr: "" };
+        }
+        return { success: false, stdout: "", stderr: "No such object" };
+      },
+    });
+    await expect(
+      ensureSharedPool({ ...deps, stateDir }, { profile: postgis, scenario: "development", publishHostPort: false })
+    ).rejects.toThrow(/docker rename/);
   });
 
   it("ошибка создания пула — явное исключение с причиной", async () => {
