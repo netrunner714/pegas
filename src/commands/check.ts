@@ -7,7 +7,7 @@ import { verifySecrets, formatSecretsDiagnostic, isIgnoredByGit } from "../secre
 import type { CheckOptions, PegasContract } from "../types.js";
 
 /**
- * pegas check v3 — рид-онли валидатор (RFC_UX_V3.md, решение №4):
+ * pegas check — рид-онли аудит репозитория:
  * контракт + secrets-паритет + git-гигиена. Ничего не пишет на диск.
  */
 export interface RepoAuditResult {
@@ -67,7 +67,7 @@ export async function auditRepository(
   const warnings: string[] = [];
   const gitignoreIssues: string[] = [];
 
-  // 1. Контракт: существование + валидация v3
+  // 1. Контракт: существование + валидация
   const contractPath = path.join(projectRoot, "pegas.json");
   let contractExists = false;
   let contract: PegasContract | undefined;
@@ -89,7 +89,7 @@ export async function auditRepository(
   } catch {
     contractExists = false;
     errors.push(
-      "pegas.json не найден. Напишите контракт v3 по схеме https://pegas.netrunner714.ru/schemas/pegas.json (контекст для агента: pegas llms)."
+      "pegas.json не найден. Напишите контракт по схеме https://pegas.netrunner714.ru/schemas/pegas.json (контекст для агента: pegas llms)."
     );
   }
 
@@ -252,7 +252,7 @@ export async function handleCheck(options: CheckOptions = {}): Promise<void> {
     return;
   }
 
-  console.log(`\n🔍 Pegas v3 Audit — ${result.projectRoot}\n`);
+  console.log(`\n🔍 Pegas Audit — ${result.projectRoot}\n`);
 
   // 1. Контракт
   if (result.contractExists && result.contractIssues.length === 0) {
@@ -304,7 +304,7 @@ export async function handleCheck(options: CheckOptions = {}): Promise<void> {
 
   console.log("");
   if (result.valid && !result.hasWarnings) {
-    console.log(`✨ Репозиторий полностью соответствует стандарту Pegas v3!\n`);
+    console.log(`✨ Репозиторий полностью соответствует стандарту Pegas.\n`);
   } else if (result.valid) {
     console.log(`✅ Контракт и секреты валидны; предложений по гигиене: ${result.warnings.length}.\n`);
   } else {

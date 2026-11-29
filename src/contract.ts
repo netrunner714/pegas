@@ -193,7 +193,7 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
   const knownRootKeys = new Set(["$schema", "projectName", "scenarios", "gateway", "services"]);
   for (const key of Object.keys(contract)) {
     if (!knownRootKeys.has(key)) {
-      add(key, `Неизвестное корневое поле v3. Удалено в v3: env (→ services.<name>.env), runtime (→ services.<name>.runtime), secrets (→ services.<name>.secrets), devGateway (→ gateway), envFile, role, replicas, bootInfra, deploy, hmr, upstream, routes, bindMount.`);
+      add(key, `Неизвестное корневое поле. Удалено: env (→ services.<name>.env), runtime (→ services.<name>.runtime), secrets (→ services.<name>.secrets), devGateway (→ gateway), envFile, role, replicas, bootInfra, deploy, hmr, upstream, routes, bindMount.`);
     }
   }
 
@@ -244,7 +244,7 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
 
     for (const key of Object.keys(svc)) {
       if (!knownServiceKeys.has(key)) {
-        add(`${base}.${key}`, "Неизвестное поле сервиса v3 (в v3 удалены: role, envFile, upstream, routes, bindMount, hmr и т.д.).");
+        add(`${base}.${key}`, "Неизвестное поле сервиса (удалены: role, envFile, upstream, routes, bindMount, hmr и т.д.).");
       }
     }
 
@@ -614,7 +614,7 @@ export async function loadContract(projectRoot: string): Promise<PegasContract> 
   try {
     raw = await fs.readFile(contractPath, "utf-8");
   } catch {
-    throw new Error(`Контракт ${CONTRACT_FILENAME} не найден в ${projectRoot}. Напишите контракт v3 по схеме ${CONTRACT_SCHEMA_URL} (см. llms-контекст: pegas llms).`);
+    throw new Error(`Контракт ${CONTRACT_FILENAME} не найден в ${projectRoot}. Напишите контракт по схеме ${CONTRACT_SCHEMA_URL} (см. llms-контекст: pegas llms).`);
   }
   let contract: PegasContract;
   try {

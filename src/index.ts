@@ -181,7 +181,7 @@ export async function main(argv = process.argv.slice(2), options: MainOptions = 
         : command === "unlink" ? "pegas disconnect"
         : command === "uninstall" ? "ручной выход (docs/how-to)"
         : "ручная правка pegas.json по подсказкам pegas check";
-      console.error(`❌ Команда '${command}' удалена в pegas v3. Используйте: ${replacement}.`);
+      console.error(`❌ Команда '${command}' удалена. Используйте: ${replacement}.`);
       if (!options.noExit) process.exit(1);
       return;
     }

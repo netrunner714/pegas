@@ -281,7 +281,7 @@ export const COMMANDS: CliCommandDef[] = [
   },
   {
     name: "check",
-    summary: "Read-only audit: validate the v3 contract, secrets parity, and .gitignore hygiene (no --fix, never mutates)",
+    summary: "Read-only audit: validate the contract, secrets parity, and .gitignore hygiene (no --fix, never mutates)",
     usage: "check [options]",
     options: [
       {

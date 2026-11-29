@@ -241,7 +241,7 @@ export function createRuntimeCompose(
   const issues = validatePegasContract(contract);
   if (issues.length > 0) {
     throw new Error(
-      `Invalid Pegas v3 contract: ${issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ")}`
+      `Invalid Pegas contract: ${issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ")}`
     );
   }
 

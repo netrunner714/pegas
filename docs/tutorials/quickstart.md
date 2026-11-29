@@ -19,7 +19,7 @@ npx @netrunner714/pegas init
 
 Команда создаёт `docs/pegas.md` (правила для ИИ-агентов), добавляет блок Pegas
 в `AGENTS.md` и правит `.gitignore` (`.pegas`, `.env*`, `!.env.example`).
-Контракт `pegas.json` инициализация **не создаёт** — в v3 его пишут по
+Контракт `pegas.json` инициализация **не создаёт** — его пишут по
 [схеме](https://pegas.netrunner714.ru/schemas/pegas.json) и эталону `example.json`
 (разработчик или агент). Предпросмотр без записи:
 
