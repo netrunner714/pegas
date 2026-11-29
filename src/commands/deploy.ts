@@ -4,11 +4,12 @@ import child_process from "node:child_process";
 import { findProjectRoot, findGatewayDir, getProjectRouteFilePath, getConfDir } from "../gateway.js";
 import { CONTRACT_FILENAME, normalizeDomain, getEnvironmentDomains, getProjectRuntimeId, validatePegasContract } from "../contract.js";
 import { PegasContract } from "../types.js";
+import { projectNetworkName } from "../naming.js";
 import { parseCaddyProjectFile } from "./status.js";
 import { validateDomains } from "../dns.js";
 import { runRuntimeCompose } from "../runtime.js";
 import { createRuntimeCompose } from "../runtime-compose.js";
-import { ensureGatewayContainer, stopGatewayIfUnused } from "../docker.js";
+import { ensureGatewayContainer, stopGatewayIfUnused, ensureDockerNetwork, connectContainerToNetwork } from "../docker.js";
 import { withRuntimeLock } from "../runtime-lock.js";
 import {
   DIAGNOSTIC_CODES,
@@ -320,6 +321,15 @@ async function ensureSharedPoolsForDeploy(args: {
       ...(typeof port === "number" ? { hostPort: port, port } : {}),
     });
     if (ensured.created) await waitForSharedPoolReady(deps, profile, env);
+    // issue #10: пул доступен только сетям арендаторов, а не всей машине.
+    const poolNetwork = await connectContainerToNetwork(
+      ensured.containerName,
+      projectNetworkName({ runtimeId, scenario: env }),
+      sharedPoolName(profile, env)
+    );
+    if (!poolNetwork.success) {
+      throw new Error(`Не удалось подключить разделяемый пул ${ensured.containerName} к сети проекта: ${poolNetwork.stderr || poolNetwork.stdout}`);
+    }
     const secretValue = tenant.secret ? envValues.get(tenant.secret) : undefined;
     await provisionSharedTenant(
       deps,
@@ -701,6 +711,8 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
       const gatewayResult = await ensureGatewayContainer(gatewayDir);
       if (!gatewayResult.success) throw new Error(gatewayResult.stderr || "Failed to ensure shared Gateway.");
       gatewayPrepared = true;
+      const projectNetworkReady = await ensureDockerNetwork(projectNetworkName({ runtimeId, scenario: env }));
+      if (!projectNetworkReady) throw new Error(`Could not create or inspect project network for scenario '${env}'.`);
       // issue #29: разделяемые пулы живут вне compose-проекта и должны быть
       // готовы до up — потребители резолвят pegas:// на алиас пула.
       await ensureSharedPoolsForDeploy({ contract, projectRoot, projectName, runtimeId, env });

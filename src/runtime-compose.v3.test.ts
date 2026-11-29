@@ -186,19 +186,18 @@ describe("runtime-compose v3: манифест сценария", () => {
   it("issue #27: сетевые алиасы не меняются (upstream'ы маршрутов и pegas:// стабильны)", () => {
     const { manifest } = createRuntimeCompose(contract(), { projectRoot, projectId: "0a1b0e24d9", environment: "development" });
     const redis = (manifest.services as any).redis;
-    expect(redis.networks["pegas-network"].aliases).toEqual(["0a1b0e24d9-development-redis"]);
-    // В project-сети — каноническое имя сервиса, чтобы приложение могло
-    // ходить по привычному `redis:6379` независимо от соседей.
-    expect(redis.networks["project-network"].aliases).toEqual(["redis"]);
+    // issue #10: проект изолирован в собственной сети; scoped-алиас для шлюза
+    // и каноническое имя для соседей живут в ней же.
+    expect(redis.networks["project-network"].aliases).toEqual(["redis", "0a1b0e24d9-development-redis"]);
+    expect(redis.networks["pegas-network"]).toBeUndefined();
   });
 
-  it("все сервисы в shared pegas-network, gateway не в сервисах", () => {
+  it("issue #10: все сервисы только в private network проекта, gateway не в сервисах", () => {
     const { manifest } = createRuntimeCompose(contract(), { projectRoot, projectId: "myapp", environment: "stage" });
     expect(Object.keys(manifest.services).sort()).toEqual(["api", "redis", "web"]);
     for (const [name, svc] of Object.entries<any>(manifest.services)) {
-      expect(Object.keys(svc.networks).sort()).toEqual(["pegas-network", "project-network"]);
-      expect(svc.networks["pegas-network"].aliases.length).toBe(1);
-      expect(svc.networks["project-network"].aliases).toEqual([name]);
+      expect(Object.keys(svc.networks)).toEqual(["project-network"]);
+      expect(svc.networks["project-network"].aliases).toEqual([name, `myapp-stage-${name}`]);
     }
     expect((manifest.networks as any)["project-network"]).toEqual({
       external: true,
@@ -389,7 +388,7 @@ describe("runtime-compose v3: платформенная инъекция PORT",
 });
 
 describe("runtime-compose v3: networkAliases", () => {
-  it("дополнительные алиасы добавляются к scoped-алиасу в pegas-network", () => {
+  it("дополнительные алиасы добавляются к scoped-алиасу в project-network", () => {
     const c = contract();
     (c.services.redis as any).networkAliases = {
       development: ["egress-proxy-dev"],
@@ -398,13 +397,11 @@ describe("runtime-compose v3: networkAliases", () => {
     };
     const { manifest } = createRuntimeCompose(c, { projectRoot, projectId: "myapp", environment: "stage" });
     const redis = (manifest.services as any).redis;
-    expect(redis.networks["pegas-network"].aliases).toEqual(["myapp-stage-redis", "egress-proxy-stage"]);
-    // Каноническое имя в project-сети не меняется.
-    expect(redis.networks["project-network"].aliases).toEqual(["redis"]);
+    expect(redis.networks["project-network"].aliases).toEqual(["redis", "myapp-stage-redis", "egress-proxy-stage"]);
   });
 
   it("без networkAliases остаётся только scoped-алиас", () => {
     const { manifest } = createRuntimeCompose(contract(), { projectRoot, projectId: "myapp", environment: "stage" });
-    expect((manifest.services as any).redis.networks["pegas-network"].aliases).toEqual(["myapp-stage-redis"]);
+    expect((manifest.services as any).redis.networks["project-network"].aliases).toEqual(["redis", "myapp-stage-redis"]);
   });
 });

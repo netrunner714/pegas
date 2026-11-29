@@ -15,11 +15,11 @@ const CORE_CONCEPTS = `## Core Concepts
 - \`port\` is the logical TCP port of a service; \`ports\` publishes host ports (must be empty outside development); \`publicHost\` marks public TCP exposure.
 - Secrets are declared per service (\`secrets: string[]\`, keys match \`[A-Z0-9_]+\`) and injected from the gateway at deploy time; pegas never writes .env files.
 - Roles are derived, not declared: \`domains\` => web, image without build => infra, build => app.
-- One shared Docker bridge network \`pegas-network\`; one shared Caddy Gateway container owning ports 80/443.
+- Per-project private bridge networks \`pegas-net-<projectId>-<scenario>\`; the shared Caddy Gateway container owns ports 80/443 and joins only the networks it routes.
 - Never expose 80:80 or 443:443 in application compose files; the Gateway owns host ports and proxies by network aliases.
 - The launch manifest is generated from pegas.json and is ephemeral (passed via stdin); user compose files are not the source of truth.
 - Containers carry Docker labels: \`pegas.project\`, \`pegas.scenario\`, \`pegas.service\`, \`pegas.manifest-hash\`.
-- Service aliases inside the shared network are \`<project-id>-<scenario>-<service>\`: several checkouts and scenarios coexist.
+- Service aliases inside a project network are \`<project-id>-<scenario>-<service>\` plus the canonical service name; several checkouts and scenarios coexist without network reachability.
 - Container names are explicit and readable: \`pegas-<project>-<service>-<scenario>-<project-id>\`; the compose project is \`pegas-<project>-<scenario>-<project-id>\`. Names are truncated to the 63-char DNS label limit when long, and never exceed it.
 - Volume identity is decoupled from naming: volumes are declared with an explicit name \`<project-id>-<scenario>_<volume>\`, so data survives project renames.
 - Each project gets an isolated route file \`conf.d/<project>-<scenario>.caddy\` per scenario; hot-reload with validation and rollback. The file is shared by route owners and merged per domain: \`pegas connect\` rewrites only blocks with upstream \`host.docker.internal:<port>\`, \`pegas deploy\` only blocks with scoped upstream \`<project-id>-<scenario>-<service>:<port>\`; foreign blocks are preserved verbatim (\`disconnect\`/\`down\` remove only their own blocks).

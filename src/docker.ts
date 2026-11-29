@@ -186,6 +186,31 @@ export async function ensureGatewayFiles(gatewayDir: string): Promise<void> {
  * Starts the machine-wide Caddy service and attaches it to the shared network.
  * The Compose override is passed through stdin and never persisted.
  */
+
+/**
+ * Подключает контейнер к сети с опциональным alias (issue #10).
+ * Идемпотентно: уже существующее подключение считается успехом.
+ */
+export async function connectContainerToNetwork(
+  containerName: string,
+  networkName: string,
+  alias?: string
+): Promise<CommandResult> {
+  const args = ["network", "connect"];
+  if (alias) args.push("--alias", alias);
+  args.push(networkName, containerName);
+  const result = await runCommand("docker", args);
+  if (!result.success && /already exists|already connected/i.test(result.stderr + result.stdout)) {
+    return { success: true, stdout: result.stdout, stderr: "" };
+  }
+  return result;
+}
+
+/** Шлюз подключается к private network проекта, чтобы маршрутизировать upstream. */
+export async function attachGatewayToNetwork(networkName: string): Promise<CommandResult> {
+  return connectContainerToNetwork("pegas-gateway", networkName, "pegas-gateway");
+}
+
 export async function ensureGatewayContainer(gatewayDir: string): Promise<CommandResult> {
   await ensureGatewayFiles(gatewayDir);
 

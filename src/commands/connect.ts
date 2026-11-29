@@ -11,12 +11,13 @@ import {
   getProjectRuntimeId,
   normalizeDomain,
 } from "../contract.js";
-import { ensureGatewayContainer } from "../docker.js";
+import { ensureGatewayContainer, ensureDockerNetwork, attachGatewayToNetwork } from "../docker.js";
 import { generateCaddyfileSnippet } from "../generator.js";
 import { mergeRouteFile } from "../route-merge.js";
 import { buildSdkContext } from "../runtime-compose.js";
 import { classifySharedImage, sharedPoolName } from "../shared-infra.js";
 import { parseCaddyProjectFile } from "./status.js";
+import { projectNetworkName } from "../naming.js";
 import { isCaTrusted, getCaPaths, readGatewayRootCert } from "../ca.js";
 import crypto from "node:crypto";
 
@@ -103,6 +104,24 @@ async function handleConnectUnlocked(options: ConnectOptions = {}): Promise<void
     const gwRes = await ensureGatewayContainer(gatewayDir);
     if (!gwRes.success) {
       const msg = `Could not start shared Pegas Gateway: ${gwRes.stderr || gwRes.stdout}`;
+      if (isJson) console.log(JSON.stringify({ error: msg }));
+      else console.error(`❌ Error: ${msg}`);
+      if (!options.noExit) process.exit(1);
+      return;
+    }
+    // issue #10: шлюз подключается к private network проекта, чтобы дойти до upstream.
+    const projectNetwork = projectNetworkName({ runtimeId, scenario });
+    const networkReady = await ensureDockerNetwork(projectNetwork);
+    if (!networkReady) {
+      const msg = `Could not create or inspect project network '${projectNetwork}'.`;
+      if (isJson) console.log(JSON.stringify({ error: msg }));
+      else console.error(`❌ Error: ${msg}`);
+      if (!options.noExit) process.exit(1);
+      return;
+    }
+    const attached = await attachGatewayToNetwork(projectNetwork);
+    if (!attached.success) {
+      const msg = `Could not attach shared Gateway to '${projectNetwork}': ${attached.stderr || attached.stdout}`;
       if (isJson) console.log(JSON.stringify({ error: msg }));
       else console.error(`❌ Error: ${msg}`);
       if (!options.noExit) process.exit(1);

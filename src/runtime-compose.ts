@@ -347,17 +347,17 @@ export function createRuntimeCompose(
         ...(domainStr ? { "pegas.domains": domainStr } : {}),
         ...(publicHost ? { "pegas.public-host": publicHost } : {}),
       },
+      // issue #10: проект живёт в собственной сети. Шлюз подключается к ней
+      // отдельно (connect), поэтому общая pegas-network сервисам не нужна.
       networks: {
-        "pegas-network": {
+        "project-network": {
           aliases: Array.from(
             new Set([
+              serviceName,
               `${options.projectId}-${scenario}-${serviceName}`,
               ...(at(service.networkAliases as ScenarioMap<string[]> | undefined, scenario) ?? []),
             ])
           ),
-        },
-        "project-network": {
-          aliases: [serviceName],
         },
       },
     };
@@ -526,11 +526,8 @@ export function createRuntimeCompose(
           "pegas.manifest-hash": backupHash,
         },
         networks: {
-          "pegas-network": {
-            aliases: [`${options.projectId}-${scenario}-${backupName}`],
-          },
           "project-network": {
-            aliases: [backupName],
+            aliases: [backupName, `${options.projectId}-${scenario}-${backupName}`],
           },
         },
         image,
@@ -568,9 +565,8 @@ export function createRuntimeCompose(
     name: composeProject,
     services,
     networks: {
-      "pegas-network": { external: true, name: "pegas-network" },
-      // Канонические имена сервисов внутри проекта (`db:5432`), независимо от
-      // того, сколько проектов и сценариев живёт на машине.
+      // issue #10: только private network проекта. Общая pegas-network —
+      // транспорт шлюза, сервисы к ней не подключаются.
       "project-network": {
         external: true,
         name: projectNetworkName({ runtimeId: options.projectId, scenario }),

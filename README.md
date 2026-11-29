@@ -30,17 +30,21 @@ Pegas — это L7-шлюз и оркестратор локальной инф
 ### Архитектура
 
 Один легковесный Caddy-шлюз (`pegas-gateway`, ~30 МБ RAM) держит порты 80 и 443.
-Все проекты работают в изолированной Docker-сети `pegas-network` со скоуп-алиасами
-(`<проект>-<сценарий>-<сервис>`). Контейнерная статика (например, Caddyfile
-для file_server внутри образа) — легитимна и не является конфигом шлюза.
+Каждый проект и сценарий живёт в собственной private bridge-сети
+`pegas-net-<id>-<сценарий>`; общий шлюз подключается только к сетям тех
+проектов, которые маршрутизирует. Скоуп-алиасы (`<проект>-<сценарий>-<сервис>`)
+действуют внутри этой сети. Контейнерная статика (например, Caddyfile для
+file_server внутри образа) — легитимна и не является конфигом шлюза.
 
 ```mermaid
 flowchart TD
     Client["Клиенты / Браузеры (HTTPS :443 / HTTP :80)"]
     Gateway["Shared Gateway: pegas-gateway<br/>~30 МБ RAM · Auto Let's Encrypt · Caddy L7"]
 
-    subgraph Network["Docker Network: pegas-network"]
+    subgraph NetA["Network: pegas-net-project-a-development"]
         AppA["Проект A · development · web"]
+    end
+    subgraph NetB["Network: pegas-net-project-b-stage"]
         AppB["Проект B · stage · api"]
     end
 
