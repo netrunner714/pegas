@@ -26,6 +26,7 @@
 ## Справочники
 
 * [Справочник CLI](./reference/cli.md) — **генерируется из кода** (`src/help.ts`); регенерация — `bun run build`.
+* [Машинные диагностики](./reference/diagnostics.md) — формат `diagnostics` и стабильные коды ошибок `check`/`deploy`.
 * [Контракт pegas.json](./reference/contract.md) — все поля, дефолты, правила эволюции.
 
 ## Понимание

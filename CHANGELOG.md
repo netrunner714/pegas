@@ -5,6 +5,12 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [4.3.14] — 2026-11-29
+
+### Added
+
+- **Единый формат машинных диагностик (issue #18).** `check --json` и `deploy --json` публикуют массив `diagnostics` с полями `code`, `stage`, `message`, `path`, `allowedValues`, `ruleId`, `docsUrl`. Коды: `CONTRACT_FILE_MISSING`, `CONTRACT_PARSE_FAILED`, `CONTRACT_INVALID`, `SECRETS_INVALID`, `DNS_STRICT_FAILED`, `DOMAIN_CONFLICT`, `COMPOSE_CONFIG_FAILED`, `COMPOSE_RESOLVE_FAILED`, `RUNTIME_APPLY_FAILED`, `RUNTIME_READINESS_FAILED`, `GATEWAY_TRANSACTION_FAILED`. Для enum-правил (`contract.runtime.driver`, `contract.scope`) публикуются `ruleId` и `allowedValues`. Legacy-поля `error`/`details` сохранены; значения секретов в диагностики не попадают. Справочник — `docs/reference/diagnostics.md`.
+
 ## [4.3.13] — 2026-11-29
 
 ### Added

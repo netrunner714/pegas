@@ -541,3 +541,54 @@ describe("check: protocol для бинарных образов (issue #16)", (
     expect(result.warnings.some((w) => w.includes("services.db.protocol"))).toBe(false);
   });
 });
+
+describe("check: машинные диагностики (issue #18)", () => {
+  it("битый JSON — CONTRACT_PARSE_FAILED", async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "pegas-chk-diag-json-"));
+    try {
+      await fs.writeFile(path.join(tmp, "pegas.json"), "{ broken");
+      const result = await auditRepository(tmp);
+      expect(result.diagnostics[0]).toMatchObject({ code: "CONTRACT_PARSE_FAILED", stage: "contract", path: "pegas.json" });
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("нарушение enum — CONTRACT_INVALID с allowedValues и ruleId", async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "pegas-chk-diag-rule-"));
+    try {
+      const c = JSON.parse(JSON.stringify(validContract));
+      c.services.web.runtime.development.driver = "podman";
+      await fs.writeFile(path.join(tmp, "pegas.json"), JSON.stringify(c));
+      await fs.writeFile(path.join(tmp, ".gitignore"), ".env\n.pegas\n");
+      await fs.writeFile(path.join(tmp, ".env"), "DB_URL=x\nAPP_KEY=y\n");
+      await fs.writeFile(path.join(tmp, ".env.example"), "DB_URL=\nAPP_KEY=\n");
+      const result = await auditRepository(tmp);
+      const diag = result.diagnostics.find((d) => d.code === "CONTRACT_INVALID");
+      expect(diag).toMatchObject({
+        stage: "contract",
+        ruleId: "contract.runtime.driver",
+        allowedValues: ["docker", "bun"],
+      });
+      expect(diag?.path).toContain("runtime.development.driver");
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("отсутствующие секреты — SECRETS_INVALID без значений", async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "pegas-chk-diag-secrets-"));
+    try {
+      await fs.writeFile(path.join(tmp, "pegas.json"), JSON.stringify(validContract));
+      await fs.writeFile(path.join(tmp, ".gitignore"), ".env\n.pegas\n");
+      await fs.writeFile(path.join(tmp, ".env"), "DB_URL=super-secret-value\n");
+      await fs.writeFile(path.join(tmp, ".env.example"), "DB_URL=\nAPP_KEY=\n");
+      const result = await auditRepository(tmp);
+      const diag = result.diagnostics.find((d) => d.code === "SECRETS_INVALID");
+      expect(diag).toMatchObject({ stage: "secrets" });
+      expect(JSON.stringify(result.diagnostics)).not.toContain("super-secret-value");
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+  });
+});

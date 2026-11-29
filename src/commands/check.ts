@@ -5,6 +5,12 @@ import { auditNextjsDevOrigins, type NextjsAuditFinding } from "../nextjs-audit.
 import { auditEnvBranches, type EnvBranchFinding } from "../env-branch-audit.js";
 import { verifySecrets, formatSecretsDiagnostic, isIgnoredByGit } from "../secrets.js";
 import type { CheckOptions, PegasContract } from "../types.js";
+import {
+  DIAGNOSTIC_CODES,
+  contractDiagnostics,
+  diagnosticsFromErrors,
+  type PegasDiagnostic,
+} from "../diagnostics.js";
 
 /**
  * pegas check — рид-онли аудит репозитория:
@@ -38,6 +44,8 @@ export interface RepoAuditResult {
   envBranchAudit?: EnvBranchFinding | null;
   errors: string[];
   warnings: string[];
+  /** Машинные диагностики единого формата (issue #18). */
+  diagnostics: PegasDiagnostic[];
 }
 
 /**
@@ -93,6 +101,7 @@ export async function auditRepository(
   let contractExists = false;
   let contract: PegasContract | undefined;
   let contractIssues: ContractValidationIssue[] = [];
+  let contractParseError: string | null = null;
 
   try {
     const raw = await fs.readFile(contractPath, "utf-8");
@@ -106,7 +115,8 @@ export async function auditRepository(
         errors.push(`Контракт, "${issue.path}": ${issue.message}`);
       }
     } catch (parseErr: any) {
-      errors.push(`Не удалось разобрать pegas.json: ${parseErr.message}`);
+      contractParseError = parseErr?.message ?? String(parseErr);
+      errors.push(`Не удалось разобрать pegas.json: ${contractParseError}`);
     }
   } catch {
     contractExists = false;
@@ -234,6 +244,29 @@ export async function auditRepository(
     // детектор не обязан ронять check: пропускаем тихо
   }
 
+  // issue #18: единый формат диагностик для check --json.
+  const diagnostics: PegasDiagnostic[] = [];
+  if (!contractExists) {
+    diagnostics.push({
+      code: DIAGNOSTIC_CODES.contractFileMissing,
+      stage: "contract",
+      message: "pegas.json не найден в корне проекта.",
+      path: "pegas.json",
+    });
+  } else if (contractParseError !== null) {
+    diagnostics.push({
+      code: DIAGNOSTIC_CODES.contractParseFailed,
+      stage: "contract",
+      message: `Не удалось разобрать pegas.json: ${contractParseError}`,
+      path: "pegas.json",
+    });
+  } else {
+    diagnostics.push(...contractDiagnostics(contractIssues));
+  }
+  if (!secretsCheck.valid) {
+    diagnostics.push(...diagnosticsFromErrors(secretsCheck.errors, DIAGNOSTIC_CODES.secretsInvalid, "secrets"));
+  }
+
   const hasErrors = errors.length > 0;
   const hasWarnings = warnings.length > 0;
   const valid = !hasErrors;
@@ -255,6 +288,7 @@ export async function auditRepository(
     envBranchAudit,
     errors,
     warnings,
+    diagnostics,
   };
 }
 

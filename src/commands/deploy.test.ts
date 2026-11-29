@@ -174,6 +174,9 @@ describe("pegas deploy", () => {
       await fs.rm(tmpProj, { recursive: true, force: true });
     }
 
+    const parsedLogs = logs.filter((l) => l.trim().startsWith("{")).map((l) => JSON.parse(l));
+    expect(parsedLogs.some((p) => p.diagnostics?.some((d: any) => d.code === "CONTRACT_FILE_MISSING"))).toBe(true);
+    expect(parsedLogs.some((p) => p.diagnostics?.some((d: any) => d.code === "CONTRACT_PARSE_FAILED"))).toBe(true);
     expect(logs.some((l) => l.includes("Contract 'pegas.json' not found"))).toBe(true);
     expect(errors.some((e) => e.includes("Contract 'pegas.json' not found"))).toBe(true);
     expect(logs.some((l) => l.includes("Invalid JSON syntax"))).toBe(true);
@@ -743,6 +746,7 @@ describe("pegas deploy", () => {
       });
       expect(errorOutput).not.toBeNull();
       expect(errorOutput.error).toBe("Secrets verification failed");
+      expect(errorOutput.diagnostics[0]).toMatchObject({ code: "SECRETS_INVALID", stage: "secrets" });
     } finally {
       console.log = origLog;
       await fs.rm(tmpProj, { recursive: true, force: true });
@@ -843,6 +847,7 @@ describe("pegas deploy --dry-run (рид-онли валидация)", () => {
     const json = JSON.parse(logs.find((l) => l.startsWith("{")) ?? "{}");
     expect(json.status).toBe("invalid");
     expect(json.details).toContain("Additional property");
+    expect(json.diagnostics[0]).toMatchObject({ code: "COMPOSE_CONFIG_FAILED", stage: "compose" });
   });
 });
 

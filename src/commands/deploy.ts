@@ -10,6 +10,12 @@ import { runRuntimeCompose } from "../runtime.js";
 import { createRuntimeCompose } from "../runtime-compose.js";
 import { ensureGatewayContainer, stopGatewayIfUnused } from "../docker.js";
 import { withRuntimeLock } from "../runtime-lock.js";
+import {
+  DIAGNOSTIC_CODES,
+  contractDiagnostics,
+  diagnosticsFromErrors,
+  type PegasDiagnostic,
+} from "../diagnostics.js";
 
 /** Аргументы compose up для деплоя: --build обязателен — исходники меняются чаще контракта. */
 export const DEPLOY_COMPOSE_ARGS = ["up", "-d", "--build", "--remove-orphans"] as const;
@@ -24,6 +30,15 @@ import {
   waitForSharedPoolReady,
   type SharedInfraDeps,
 } from "../shared-infra.js";
+
+/** issue #18: JSON-ошибка + машинные диагностики единого формата. */
+function emitDeployError(
+  message: string,
+  diagnostics: PegasDiagnostic[],
+  extra: Record<string, unknown> = {}
+): void {
+  console.log(JSON.stringify({ error: message, diagnostics, ...extra }));
+}
 
 export interface DeployOptions {
   scenario?: string;
@@ -350,7 +365,14 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
   try {
     rawContract = await fs.readFile(contractPath, "utf-8");
   } catch {
-    if (isJson) console.log(JSON.stringify({ error: `Contract '${CONTRACT_FILENAME}' not found. Run 'pegas init' first.` }));
+    if (isJson) emitDeployError(`Contract '${CONTRACT_FILENAME}' not found. Run 'pegas init' first.`, [
+      {
+        code: DIAGNOSTIC_CODES.contractFileMissing,
+        stage: "contract",
+        message: `Файл ${CONTRACT_FILENAME} не найден в корне проекта.`,
+        path: CONTRACT_FILENAME,
+      },
+    ]);
     else {
       console.error(`❌ Error: Contract '${CONTRACT_FILENAME}' not found in project root (${projectRoot}).`);
       console.error("   Run 'pegas init' to generate it.");
@@ -363,7 +385,14 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
   try {
     contract = JSON.parse(rawContract);
   } catch (err: any) {
-    if (isJson) console.log(JSON.stringify({ error: `Failed to parse '${path.basename(contractPath)}': Invalid JSON syntax.`, details: err.message }));
+    if (isJson) emitDeployError(`Failed to parse '${path.basename(contractPath)}': Invalid JSON syntax.`, [
+      {
+        code: DIAGNOSTIC_CODES.contractParseFailed,
+        stage: "contract",
+        message: `Не удалось разобрать контракт: ${err.message}`,
+        path: path.basename(contractPath),
+      },
+    ], { details: err.message });
     else {
       console.error(`❌ Error: Failed to parse '${path.basename(contractPath)}': Invalid JSON syntax.`);
       console.error(`   ${err.message}`);
@@ -375,7 +404,7 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
   const contractIssues = validatePegasContract(contract);
   if (contractIssues.length > 0) {
     const details = contractIssues.map((issue) => `${issue.path}: ${issue.message}`);
-    if (isJson) console.log(JSON.stringify({ error: "Invalid Pegas contract", details }));
+    if (isJson) emitDeployError("Invalid Pegas contract", contractDiagnostics(contractIssues), { details });
     else {
       console.error("❌ Invalid Pegas contract:");
       for (const detail of details) console.error(`  - ${detail}`);
@@ -386,7 +415,11 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
 
   const secretsCheck = await verifySecrets(projectRoot, contract);
   if (!secretsCheck.valid) {
-    if (isJson) console.log(JSON.stringify({ error: "Secrets verification failed", details: secretsCheck.errors }));
+    if (isJson) emitDeployError(
+      "Secrets verification failed",
+      diagnosticsFromErrors(secretsCheck.errors, DIAGNOSTIC_CODES.secretsInvalid, "secrets"),
+      { details: secretsCheck.errors }
+    );
     else {
       console.error("❌ Secrets verification failed:");
       for (const err of secretsCheck.errors) console.error(`  - ${err}`);
@@ -445,7 +478,15 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
         for (const claimedDomain of route.domains) {
           if (requestedDomains.includes(claimedDomain)) {
             const conflictErr = `Domain '${claimedDomain}' is already owned by project '${route.projectName}' (in ${file}).`;
-            if (isJson) console.log(JSON.stringify({ error: "Domain collision", domain: claimedDomain, ownerProject: route.projectName, ownerFile: file }));
+            if (isJson) emitDeployError(
+              "Domain collision",
+              [{
+                code: DIAGNOSTIC_CODES.domainConflict,
+                stage: "dns",
+                message: `Домен '${claimedDomain}' уже принадлежит проекту '${route.projectName}' (${file}).`,
+              }],
+              { domain: claimedDomain, ownerProject: route.projectName, ownerFile: file }
+            );
             else {
               console.error(`\n❌ Error: ${conflictErr}`);
               console.error("   Deploy aborted to prevent route hijacking.");
@@ -471,7 +512,15 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
     dnsWarnings = dnsResult.warnings;
     dnsStatus = dnsWarnings.length > 0 ? "warning" : "passed";
     if (!dnsResult.valid && strictDns) {
-      if (isJson) console.log(JSON.stringify({ error: "Strict DNS validation failed", warnings: dnsResult.warnings, serverIp: dnsResult.serverIp }));
+      if (isJson) emitDeployError(
+        "Strict DNS validation failed",
+        [{
+          code: DIAGNOSTIC_CODES.dnsStrictFailed,
+          stage: "dns",
+          message: "DNS не указывает на этот сервер при --strict-dns.",
+        }],
+        { warnings: dnsResult.warnings, serverIp: dnsResult.serverIp }
+      );
       if (!options.noExit) process.exit(1);
       return;
     }
@@ -502,7 +551,9 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
     });
     if (result.status !== 0) {
       const details = (result.stderr ?? "").trim() || result.error?.message || "docker compose config failed";
-      if (isJson) console.log(JSON.stringify({ status: "invalid", env, details }));
+      if (isJson) emitDeployError("Docker Compose validation failed", [
+        { code: DIAGNOSTIC_CODES.composeConfigFailed, stage: "compose", message: details },
+      ], { status: "invalid", env, details });
       else {
         console.error(`❌ Docker Compose validation failed for scenario '${env}':
    ${details.split("\n").join("\n   ")}`);
@@ -522,7 +573,9 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
       });
       if (resolved.status !== 0) {
         const details = (resolved.stderr ?? "").trim() || resolved.error?.message || "docker compose config --format json failed";
-        if (isJson) console.log(JSON.stringify({ status: "invalid", env, details }));
+        if (isJson) emitDeployError("Docker Compose resolution failed", [
+          { code: DIAGNOSTIC_CODES.composeResolveFailed, stage: "compose", message: details },
+        ], { status: "invalid", env, details });
         else console.error(`❌ Docker Compose resolution failed for scenario '${env}':\n   ${details.split("\n").join("\n   ")}`);
         if (!options.noExit) process.exit(1);
         return;
@@ -531,7 +584,9 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
         resolvedCompose = JSON.parse(resolved.stdout ?? "");
       } catch (error: any) {
         const details = `Failed to parse resolved Compose config: ${error?.message ?? "invalid JSON"}`;
-        if (isJson) console.log(JSON.stringify({ status: "invalid", env, details }));
+        if (isJson) emitDeployError("Docker Compose resolution failed", [
+          { code: DIAGNOSTIC_CODES.composeResolveFailed, stage: "compose", message: details },
+        ], { status: "invalid", env, details });
         else console.error(`❌ ${details}`);
         if (!options.noExit) process.exit(1);
         return;
@@ -657,7 +712,9 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
         await stopGatewayIfUnused(gatewayDir).catch(() => {});
       }
       const message = "Failed to apply the declarative Docker runtime";
-      if (isJson) console.log(JSON.stringify({ error: message, details: err.message }));
+      if (isJson) emitDeployError(message, [
+        { code: DIAGNOSTIC_CODES.runtimeApplyFailed, stage: "runtime", message: err.message },
+      ], { details: err.message });
       else console.error(`❌ Error: ${message}:`, err.message);
       if (!options.noExit) process.exit(1);
       return;
@@ -684,7 +741,9 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
           });
           if (!checkRes.ready) {
             const errMsg = `Service '${sName}' failed readiness check: ${checkRes.reason}`;
-            if (isJson) console.log(JSON.stringify({ error: errMsg, service: sName, reason: checkRes.reason }));
+            if (isJson) emitDeployError(errMsg, [
+                { code: DIAGNOSTIC_CODES.runtimeReadinessFailed, stage: "runtime", message: errMsg },
+              ], { service: sName, reason: checkRes.reason });
             else {
               console.error(`\n❌ Error: ${errMsg}`);
               console.error("   Deployment aborted before updating Caddy routes.");

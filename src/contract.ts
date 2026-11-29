@@ -77,6 +77,10 @@ export function validateHostnameGrammar(domain: string): string | null {
 export interface ContractValidationIssue {
   path: string;
   message: string;
+  /** Стабильный идентификатор правила для машинных диагностик. */
+  ruleId?: string;
+  /** Допустимые значения, если правило про enum. */
+  allowedValues?: string[];
 }
 
 /**
@@ -187,7 +191,8 @@ export function getServiceExposure(contract: PegasContract, name: string, scenar
  */
 export function validatePegasContract(value: unknown): ContractValidationIssue[] {
   const issues: ContractValidationIssue[] = [];
-  const add = (p: string, message: string) => issues.push({ path: p, message });
+  const add = (p: string, message: string, meta?: { ruleId?: string; allowedValues?: string[] }) =>
+    issues.push({ path: p, message, ...meta });
 
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return [{ path: "$", message: "Contract must be a JSON object." }];
@@ -317,7 +322,10 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
           continue;
         }
         if (rt.driver !== "docker" && rt.driver !== "bun") {
-          add(`${base}.runtime.${scenario}.driver`, 'driver: "docker" | "bun" — других значений нет.');
+          add(`${base}.runtime.${scenario}.driver`, 'driver: "docker" | "bun" — других значений нет.', {
+            ruleId: "contract.runtime.driver",
+            allowedValues: ["docker", "bun"],
+          });
         }
         for (const k of Object.keys(rt)) {
           if (k !== "driver") {
@@ -556,7 +564,10 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
       const shared = (svc.shared as ScenarioMap<unknown> | undefined)?.[sc];
 
       if (scope !== undefined && scope !== "isolated" && scope !== "shared") {
-        add(`${prefix} scope`, 'scope: "isolated" | "shared" — других значений нет.');
+        add(`${prefix} scope`, 'scope: "isolated" | "shared" — других значений нет.', {
+          ruleId: "contract.scope",
+          allowedValues: ["isolated", "shared"],
+        });
       }
 
       if (scope === "shared") {
