@@ -238,11 +238,18 @@ export const COMMANDS: CliCommandDef[] = [
         default: false,
         description: "Read-only validation: contract, secrets, DNS, manifest (docker compose config -q) and a deployment plan — no mutations. --json reports deployability and per-check status (passed | warning | not_checked)",
       },
+      {
+        name: "resolve",
+        type: "boolean",
+        default: false,
+        description: "With --dry-run: include the full deployment plan (routes, published ports, volumes, secret presence, redacted Compose config)",
+      },
     ],
     examples: [
       "$ pegas deploy -s production",
       "$ pegas deploy --scenario stage",
       "$ pegas deploy -s development --dry-run",
+      "$ pegas deploy -s production --dry-run --resolve --json",
     ],
   },
   {

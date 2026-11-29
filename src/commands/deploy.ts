@@ -16,6 +16,7 @@ export const DEPLOY_COMPOSE_ARGS = ["up", "-d", "--build", "--remove-orphans"] a
 import { parseEnvContent, verifySecrets } from "../secrets.js";
 import {
   classifySharedImage,
+  sharedPoolName,
   createSharedInfraDeps,
   ensureSharedPool,
   provisionSharedTenant,
@@ -32,6 +33,8 @@ export interface DeployOptions {
    * (сервисы, маршруты). Контейнеры не создаются, маршруты не пишутся.
    */
   dryRun?: boolean;
+  /** Расширенный безопасный план (только вместе с dryRun), issue #20. */
+  resolve?: boolean;
   gatewayDir?: string;
   skipUp?: boolean;
   skipReadiness?: boolean;
@@ -159,6 +162,102 @@ export async function waitForContainerReadiness(
   };
 }
 
+
+/** issue #20: вырезает значения секретов из произвольной структуры (Compose config). */
+function redactSecretValues(
+  value: unknown,
+  secretValues: string[],
+  secretNames: Set<string>
+): unknown {
+  if (typeof value === "string") {
+    let out = value;
+    for (const secret of secretValues) out = out.split(secret).join("***");
+    return out;
+  }
+  if (Array.isArray(value)) return value.map((item) => redactSecretValues(item, secretValues, secretNames));
+  if (value && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      result[key] = secretNames.has(key) ? "***" : redactSecretValues(item, secretValues, secretNames);
+    }
+    return result;
+  }
+  return value;
+}
+
+/**
+ * issue #20: полный безопасный план деплоя для агента. Маршруты, порты и тома
+ * берутся из контракта и манифеста; значения секретов в Compose вырезаются.
+ */
+function buildDeploymentPlan(args: {
+  contract: PegasContract;
+  scenario: string;
+  runtimeId: string;
+  dockerServices: string[];
+  hostServices: string[];
+  manifest: Record<string, any>;
+  secretValues: Record<string, string>;
+  resolvedCompose: Record<string, any>;
+}): Record<string, unknown> {
+  const { contract, scenario, runtimeId, dockerServices, hostServices, manifest, secretValues, resolvedCompose } = args;
+
+  const routes: Array<{ domain: string; upstream: string; tls: string }> = [];
+  const seenDomains = new Set<string>();
+  for (const [name, svc] of Object.entries(contract.services ?? {})) {
+    const domains = getEnvironmentDomains(svc, scenario).map(normalizeDomain).filter(Boolean);
+    if (domains.length === 0) continue;
+    const port = svc.port?.[scenario];
+    if (typeof port !== "number") continue;
+    const driver = svc.runtime?.[scenario]?.driver ?? "docker";
+    const profile = svc.scope?.[scenario] === "shared" ? classifySharedImage(svc.image?.[scenario]) : null;
+    const upstream = driver === "bun"
+      ? `host.docker.internal:${port}`
+      : profile
+        ? `${sharedPoolName(profile, scenario)}:${port}`
+        : `${runtimeId}-${scenario}-${name}:${port}`;
+    for (const domain of domains) {
+      if (domain === "yourdomain.com" || seenDomains.has(domain)) continue;
+      seenDomains.add(domain);
+      routes.push({ domain, upstream, tls: "gateway" });
+    }
+  }
+
+  const publishedPorts: string[] = [];
+  const images: Record<string, string> = {};
+  for (const [name, svc] of Object.entries(contract.services ?? {})) {
+    for (const mapping of svc.ports?.[scenario] ?? []) publishedPorts.push(`${name}: ${mapping}`);
+  }
+  for (const [name, svcDef] of Object.entries<any>(manifest.services ?? {})) {
+    if (typeof svcDef?.image === "string") images[name] = svcDef.image;
+  }
+
+  const secretNames = new Set<string>(
+    Object.values(contract.services ?? {}).flatMap((svc: any) => (svc.secrets ?? []) as string[])
+  );
+  const secretList = Object.entries(contract.services ?? {}).flatMap(([service, svc]: any) =>
+    ((svc.secrets ?? []) as string[]).map((name) => ({ service, name, present: Boolean(secretValues[name]) }))
+  );
+  const secretValueList = Object.values(secretValues).filter((value) => value.length > 0).sort((a, b) => b.length - a.length);
+
+  return {
+    services: {
+      docker: dockerServices,
+      host: hostServices,
+      publishedPorts,
+      volumes: Object.keys(manifest.volumes ?? {}),
+      images,
+    },
+    routes,
+    secrets: secretList,
+    compose: {
+      services: Object.keys(resolvedCompose.services ?? {}),
+      networks: Object.keys(resolvedCompose.networks ?? {}),
+      volumes: Object.keys(resolvedCompose.volumes ?? {}),
+      config: redactSecretValues(resolvedCompose, secretValueList, secretNames),
+    },
+  };
+}
+
 export function resolveScopedUpstream(upstream: string, projectName: string): string {
   const parts = upstream.split(":");
   const host = parts[0];
@@ -235,6 +334,15 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
   }
 
   const env = rawScenario;
+
+  // issue #20: --resolve — расширение dry-run, а не самостоятельный режим.
+  if (options.resolve && !options.dryRun) {
+    const errorMsg = "--resolve requires --dry-run: план не применяется и не меняет состояние.";
+    if (isJson) console.log(JSON.stringify({ error: errorMsg }));
+    else console.error(`❌ Error: ${errorMsg}`);
+    if (!options.noExit) process.exit(1);
+    return;
+  }
 
   const projectRoot = (await findProjectRoot(cwd)) || cwd;
   const contractPath = path.join(projectRoot, CONTRACT_FILENAME);
@@ -381,12 +489,12 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
     // issue #27: имя compose-проекта — из генератора манифеста (единый источник
     // истины; отдельное вычисление `${runtimeId}-${env}` расходилось с ним).
     const composeProject = generated.composeProject;
-    const configArgs = [
+    const baseConfigArgs = [
       "compose", "--project-name", composeProject,
       "--project-directory", projectRoot,
-      "-f", "-", "config", "-q",
+      "-f", "-",
     ];
-    const result = child_process.spawnSync("docker", configArgs, {
+    const result = child_process.spawnSync("docker", [...baseConfigArgs, "config", "-q"], {
       cwd: projectRoot,
       input: generated.content,
       encoding: "utf-8",
@@ -401,6 +509,33 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
       }
       if (!options.noExit) process.exit(1);
       return;
+    }
+
+    // issue #20: --resolve добавляет нормализованный Compose (без секретов).
+    let resolvedCompose: Record<string, any> | null = null;
+    if (options.resolve) {
+      const resolved = child_process.spawnSync("docker", [...baseConfigArgs, "config", "--format", "json"], {
+        cwd: projectRoot,
+        input: generated.content,
+        encoding: "utf-8",
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      if (resolved.status !== 0) {
+        const details = (resolved.stderr ?? "").trim() || resolved.error?.message || "docker compose config --format json failed";
+        if (isJson) console.log(JSON.stringify({ status: "invalid", env, details }));
+        else console.error(`❌ Docker Compose resolution failed for scenario '${env}':\n   ${details.split("\n").join("\n   ")}`);
+        if (!options.noExit) process.exit(1);
+        return;
+      }
+      try {
+        resolvedCompose = JSON.parse(resolved.stdout ?? "");
+      } catch (error: any) {
+        const details = `Failed to parse resolved Compose config: ${error?.message ?? "invalid JSON"}`;
+        if (isJson) console.log(JSON.stringify({ status: "invalid", env, details }));
+        else console.error(`❌ ${details}`);
+        if (!options.noExit) process.exit(1);
+        return;
+      }
     }
 
     // План: docker-сервисы манифеста + host-сервисы (не попадают в манифест) + маршруты.
@@ -430,6 +565,21 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
       hostPortConflicts: "not_checked",
       runtimeReadiness: "not_checked",
     } as const;
+    // issue #20: полный план только по явному --resolve; значения секретов
+    // вырезаются до сериализации.
+    const plan = options.resolve && resolvedCompose
+      ? buildDeploymentPlan({
+          contract,
+          scenario: env,
+          runtimeId,
+          dockerServices,
+          hostServices,
+          manifest: generated.manifest as Record<string, any>,
+          secretValues,
+          resolvedCompose,
+        })
+      : null;
+
     if (isJson) {
       console.log(JSON.stringify({
         status: "valid",
@@ -443,6 +593,7 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
         containerNames,
         hostServices,
         domains: requestedDomains,
+        ...(plan ?? {}),
       }));
     } else {
       console.log(`\n🧪 Dry-run: сценарий '${env}' проекта '${projectName}' валиден (docker compose config -q прошёл).\n`);
@@ -454,6 +605,23 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
       if (hostServices.length > 0) console.log(`   Host-сервисы (вне манифеста, запускает разработчик): ${hostServices.join(", ")}`);
       console.log(`   Домены: ${requestedDomains.join(", ")}`);
       console.log(`   Секреты (имена, не значения): ${Object.values(contract.services ?? {}).flatMap((s: any) => s.secrets ?? []).join(", ") || "—"}`);
+      if (plan) {
+        const planServices = plan.services as any;
+        const planRoutes = plan.routes as any[];
+        const planSecrets = plan.secrets as any[];
+        console.log(`\n   План (--resolve):`);
+        console.log(`   Docker: ${planServices.docker.join(", ") || "—"}`);
+        if (planServices.host.length > 0) console.log(`   Host: ${planServices.host.join(", ")}`);
+        console.log(`   Публикуемые порты: ${planServices.publishedPorts.join(", ") || "—"}`);
+        console.log(`   Тома: ${planServices.volumes.join(", ") || "—"}`);
+        for (const route of planRoutes) {
+          console.log(`   Маршрут: ${route.domain} -> ${route.upstream} (TLS: ${route.tls})`);
+        }
+        for (const secret of planSecrets) {
+          console.log(`   Секрет: ${secret.service}.${secret.name} (${secret.present ? "есть" : "ОТСУТСТВУЕТ"})`);
+        }
+        console.log(`   Compose: сервисы ${(plan.compose as any).services.join(", ") || "—"}; сети ${(plan.compose as any).networks.join(", ")}; тома ${(plan.compose as any).volumes.join(", ") || "—"}`);
+      }
       console.log(`\nℹ️  Ничего не изменено: контейнеры не созданы, маршруты не записаны.`);
       console.log(`   Статус: план структурно валиден; готовность к запуску не подтверждена.`);
       console.log(`   Проверено: контракт, секреты, конфликты доменов, compose config, DNS (${dnsStatus}).`);

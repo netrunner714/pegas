@@ -136,6 +136,7 @@ pegas logs -n 50
 --strict-dns           Abort deployment if DNS does not resolve to this host
 --skip-up              Do not start containers; validate the scenario only
 --dry-run              Показать план изменений без записи на диск
+--resolve              With --dry-run: include the full deployment plan (routes, published ports, volumes, secret presence, redacted Compose config)
 ```
 
 Примеры:
@@ -144,6 +145,7 @@ pegas logs -n 50
 pegas deploy -s production
 pegas deploy --scenario stage
 pegas deploy -s development --dry-run
+pegas deploy -s production --dry-run --resolve --json
 ```
 
 ### `pegas down [options]`

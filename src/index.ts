@@ -230,6 +230,7 @@ export async function main(argv = process.argv.slice(2), options: MainOptions = 
         ...(values["strict-dns"] ? { strictDns: true } : {}),
         ...(values["skip-up"] ? { skipUp: true } : {}),
         ...(values["dry-run"] ? { dryRun: true } : {}),
+        ...(values.resolve ? { resolve: true } : {}),
         json: values.json as boolean | undefined,
         ...(options.noExit !== undefined ? { noExit: options.noExit } : {}),
       });
