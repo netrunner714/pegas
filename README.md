@@ -242,6 +242,13 @@ healthcheck процесса:
 
 ---
 
+## Contributors
+
+- **NETRUNNER714** — автор и мейнтейнер.
+- **DeepSeek** — AI-ассистент: бэклог issue, реализация, тесты, документация.
+
+Подробнее — [CONTRIBUTORS.md](CONTRIBUTORS.md).
+
 ## Лицензия
 
 MIT © [NETRUNNER714](https://netrunner714.ru)

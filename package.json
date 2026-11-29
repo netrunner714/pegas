@@ -37,6 +37,9 @@
     "gateway"
   ],
   "author": "NETRUNNER714 <admin@netrunner714.ru>",
+  "contributors": [
+    { "name": "DeepSeek", "url": "https://www.deepseek.com" }
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",
