@@ -405,3 +405,33 @@ describe("runtime-compose v3: networkAliases", () => {
     expect((manifest.services as any).redis.networks["project-network"].aliases).toEqual(["redis", "myapp-stage-redis"]);
   });
 });
+
+describe("issue #8: blue-green слоты в манифесте", () => {
+  it("неактивный слот: только project-network под временным alias", () => {
+    const { manifest } = createRuntimeCompose(contract(), {
+      projectRoot,
+      projectId: "myapp",
+      environment: "production",
+      blueGreen: { service: "web", slot: "green", active: false },
+    });
+    const slot = (manifest.services as any)["web-green"];
+    expect(slot).toBeDefined();
+    expect((manifest.services as any).web).toBeUndefined();
+    expect(slot.labels["pegas.service"]).toBe("web");
+    expect(slot.labels["pegas.slot"]).toBe("green");
+    expect(slot.networks).toEqual({ "project-network": { aliases: ["web-green"] } });
+    expect(slot.container_name).toContain("web-green");
+  });
+
+  it("активный слот: стабильные alias'ы для шлюза и соседей", () => {
+    const { manifest } = createRuntimeCompose(contract(), {
+      projectRoot,
+      projectId: "myapp",
+      environment: "production",
+      blueGreen: { service: "web", slot: "green", active: true },
+    });
+    const slot = (manifest.services as any)["web-green"];
+    expect(slot.networks["project-network"].aliases).toEqual(["web", "myapp-production-web"]);
+    expect(slot.networks["pegas-network"].aliases).toEqual(["myapp-production-web"]);
+  });
+});

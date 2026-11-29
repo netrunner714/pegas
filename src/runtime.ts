@@ -129,9 +129,16 @@ export async function runRuntimeCompose(
   projectId: string,
   composeArgs: string[],
   env: NodeJS.ProcessEnv = process.env,
-  secretValues?: Record<string, string>
+  secretValues?: Record<string, string>,
+  overrides: { blueGreen?: NonNullable<import("./runtime-compose.js").RuntimeComposeOptions["blueGreen"]> } = {}
 ): Promise<void> {
-  const generated = createRuntimeCompose(contract, { projectRoot, projectId, environment: env.PEGAS_ENV, secretValues });
+  const generated = createRuntimeCompose(contract, {
+    projectRoot,
+    projectId,
+    environment: env.PEGAS_ENV,
+    secretValues,
+    ...(overrides.blueGreen ? { blueGreen: overrides.blueGreen } : {}),
+  });
   if (composeArgs[0] === "up") {
     const networkReady = await ensureDockerNetwork("pegas-network");
     if (!networkReady) {

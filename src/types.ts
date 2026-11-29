@@ -173,6 +173,8 @@ export interface ServiceContract {
   env?: Record<string, ScenarioMap<string>>;
   /** Схема endpoint-а для service discovery (http, https, grpc, postgresql, mysql...). */
   protocol?: ScenarioMap<string>;
+  /** Стратегия обновления: recreate (default) | blue-green (issue #8). */
+  strategy?: ScenarioMap<"recreate" | "blue-green">;
   /** CORS-сервисов; false/undefined — без заголовков. Объект включает явную policy (origins, credentials, methods). */
   cors?: ScenarioMap<boolean | string[] | import("./types.js").CorsConfig>;
   /**
@@ -296,4 +298,3 @@ export interface CorsConfig {
   credentials?: boolean;
   maxAge?: number;
 }
-

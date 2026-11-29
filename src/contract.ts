@@ -42,7 +42,7 @@ const SHARED_TENANT_NAME_REGEX = /^[a-z_][a-z0-9_]*$/;
 
 /** Сценарные поля сервиса: каждое обязано быть картой по scenarios. */
 export const SCENARIO_FIELDS = [
-  "runtime", "image", "build", "command", "port", "ports", "domains", "protocol",
+  "runtime", "image", "build", "command", "port", "ports", "domains", "protocol", "strategy",
   "publicHost", "volumes", "dependsOn", "healthcheck", "cors",
   "scope", "shared", "networkAliases", "backup",
 ] as const;
@@ -293,6 +293,7 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
   const conditions = new Set(["service_started", "service_healthy"]);
   // Алиасы живут в общей сети, поэтому имя обязано быть уникальным в сценарии.
   const usedNetworkAliases = new Map<string, string>();
+  const blueGreenCount = new Map<string, number>();
 
   for (const [name, svc] of Object.entries(services)) {
     if (!SERVICE_NAME_REGEX.test(name)) {
@@ -397,6 +398,7 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
 
       // domains: только HTTP + только с портом + не при host-драйвере
       const domains = (svc.domains as ScenarioMap<string[]> | undefined)?.[sc];
+      const domainList = domains;
       if (domains !== undefined && Array.isArray(domains) && domains.length > 0) {
         if (isHost && sc !== "development") {
           add(`${prefix} domains`, "Домены при driver: \"bun\" разрешены только в development (dev-маршруты connect); в не-dev сценариях host-сервис не маршрутизируется.");
@@ -526,6 +528,42 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
           add(`${prefix} protocol`, "protocol — схема URL [a-z][a-z0-9+.-]* (http, https, grpc, postgresql, mysql...).");
         } else if (svc.egress && protocol !== "http") {
           add(`${prefix} protocol`, 'egress-сервис — HTTP-прокси: единственное допустимое значение — "http".');
+        }
+      }
+
+      // strategy: способ обновления (issue #8). blue-green — только stateless
+      // HTTP-сервис; в первой версии — не больше одного на сценарий.
+      const strategy = (svc.strategy as ScenarioMap<unknown> | undefined)?.[sc];
+      if (strategy !== undefined) {
+        if (strategy !== "recreate" && strategy !== "blue-green") {
+          add(`${prefix} strategy`, 'strategy: "recreate" | "blue-green" — других значений нет.', {
+            ruleId: "contract.strategy",
+            allowedValues: ["recreate", "blue-green"],
+          });
+        } else if (strategy === "blue-green") {
+          if (isHost) {
+            add(`${prefix} strategy`, 'blue-green доступен только docker-сервису (driver: "docker").');
+          }
+          if (!domainList || domainList.length === 0) {
+            add(`${prefix} strategy`, "blue-green требует domains: переключение идёт через маршрут шлюза.");
+          }
+          const strategyVolumes = (svc.volumes as ScenarioMap<string[]> | undefined)?.[sc] ?? [];
+          if (strategyVolumes.length > 0) {
+            add(`${prefix} strategy`, "blue-green несовместим с volumes: два слота не могут делить состояние.");
+          }
+          if ((svc.scope as ScenarioMap<unknown> | undefined)?.[sc] === "shared") {
+            add(`${prefix} strategy`, 'blue-green несовместим со scope: "shared".');
+          }
+          if ((svc as any).egress !== undefined) {
+            add(`${prefix} strategy`, "blue-green несовместим с egress-сервисом.");
+          }
+          if ((svc.backup as ScenarioMap<unknown> | undefined)?.[sc]) {
+            add(`${prefix} strategy`, "blue-green несовместим с backup.");
+          }
+          blueGreenCount.set(sc, (blueGreenCount.get(sc) ?? 0) + 1);
+          if ((blueGreenCount.get(sc) ?? 0) > 1) {
+            add(`${prefix} strategy`, "В первой версии blue-green поддерживает один сервис на сценарий.");
+          }
         }
       }
 

@@ -59,7 +59,7 @@ flowchart TD
 * **Сценарии вместо окружений**: `scenarios: ["development", "stage", "production"]` — явный список; сценарий выбирается только флагом `-s` при запуске. Ветвления по средам в коде запрещены.
 * **Разделение команд**: `pegas connect -s <scenario>` объявляет маршруты всех сервисов сценария (host и docker), `pegas deploy -s <scenario>` поднимает только docker-сервисы и не пишет маршруты.
 * **Анти-хайджекинг**: деплой блокируется, если домен уже закреплён за другим проектом.
-* **Health-gated readiness**: перед обновлением маршрутов deploy ждёт healthcheck контейнера. Для single-instance сервисов пересоздание контейнера всё ещё даёт короткое окно — blue-green пока не реализован (issue #8).
+* **Blue-green opt-in**: `strategy: "blue-green"` для stateless-сервисов — новый слот принимает стабильный alias только после readiness, старый удаляется после drain; остальные сервисы пересоздаются с коротким окном.
 * **Автобэкап PostgreSQL**: поле `backup` в контракте добавляет сайдкар с `pg_dump -Fc` и named-volume — без cron и systemd на хосте. Политика задаётся в `pegas.json`, см. [справочник контракта](docs/reference/contract.md#автобэкап-postgresql).
 * **Zero Dependencies**: чистый TypeScript для Bun/Node 24+, ноль сторонних npm-зависимостей.
 

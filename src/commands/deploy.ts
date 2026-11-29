@@ -4,12 +4,19 @@ import child_process from "node:child_process";
 import { findProjectRoot, findGatewayDir, getProjectRouteFilePath, getConfDir } from "../gateway.js";
 import { CONTRACT_FILENAME, normalizeDomain, getEnvironmentDomains, getProjectRuntimeId, validatePegasContract } from "../contract.js";
 import { PegasContract } from "../types.js";
-import { projectNetworkName } from "../naming.js";
+import { projectNetworkName, containerName } from "../naming.js";
 import { parseCaddyProjectFile } from "./status.js";
 import { validateDomains } from "../dns.js";
 import { runRuntimeCompose } from "../runtime.js";
 import { createRuntimeCompose } from "../runtime-compose.js";
-import { ensureGatewayContainer, stopGatewayIfUnused, ensureDockerNetwork, connectContainerToNetwork } from "../docker.js";
+import {
+  ensureGatewayContainer,
+  stopGatewayIfUnused,
+  ensureDockerNetwork,
+  connectContainerToNetwork,
+  attachContainerWithAliases,
+  reconnectContainerWithAliases,
+} from "../docker.js";
 import { withRuntimeLock } from "../runtime-lock.js";
 import {
   DIAGNOSTIC_CODES,
@@ -340,6 +347,165 @@ async function ensureSharedPoolsForDeploy(args: {
       tenant,
       secretValue
     );
+  }
+}
+
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+interface SlotContainer {
+  name: string;
+  slot: string;
+  state: string;
+}
+
+/** Контейнеры сервиса с меткой слота (issue #8). */
+function listSlotContainers(runtimeId: string, scenario: string, service: string): SlotContainer[] {
+  try {
+    const output = child_process.execFileSync(
+      "docker",
+      [
+        "ps", "-a",
+        "--filter", `label=pegas.project=${runtimeId}`,
+        "--filter", `label=pegas.scenario=${scenario}`,
+        "--filter", `label=pegas.service=${service}`,
+        "--format", '{{.Names}}\t{{.Label "pegas.slot"}}\t{{.State}}',
+      ],
+      { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }
+    );
+    return output
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [name, slot, state] = line.split("\t");
+        return { name, slot: slot ?? "", state: state ?? "" };
+      });
+  } catch {
+    return [];
+  }
+}
+
+/** Ждёт readiness конкретного контейнера слота (issue #8). */
+async function waitForNamedContainer(
+  name: string,
+  timeoutMs = 60_000
+): Promise<{ ready: boolean; reason?: string }> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const raw = child_process.execFileSync(
+        "docker",
+        ["inspect", name, "--format", "{{json .State}}"],
+        { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }
+      );
+      const state = JSON.parse(raw);
+      const status = String(state.Status ?? "").toLowerCase();
+      if (status === "exited" || status === "dead") {
+        return { ready: false, reason: `container exited (code ${state.ExitCode})` };
+      }
+      if (status === "running") {
+        if (state.Health) {
+          const health = String(state.Health.Status ?? "").toLowerCase();
+          if (health === "healthy") return { ready: true };
+          if (health === "unhealthy") return { ready: false, reason: "healthcheck failed" };
+        } else {
+          await sleepMs(2000);
+          return { ready: true };
+        }
+      }
+    } catch {
+      // контейнер ещё не создан/compose не вернул имя — ждём
+    }
+    await sleepMs(500);
+  }
+  return { ready: false, reason: `readiness timeout ${Math.round(timeoutMs / 1000)}s` };
+}
+
+async function warnIfLowMemoryForSlots(): Promise<void> {
+  try {
+    const meminfo = await fs.readFile("/proc/meminfo", "utf-8");
+    const match = /MemAvailable:\s+(\d+) kB/.exec(meminfo);
+    if (match && Number(match[1]) < 512 * 1024) {
+      console.warn("⚠️  Blue-green: свободной памяти меньше 512 MB — два контейнера могут не поместиться.");
+    }
+  } catch {}
+}
+
+/**
+ * issue #8: обновление сервиса через слоты. Новый слот поднимается без
+ * стабильных alias'ов, проходит readiness, затем подключается к сетям и
+ * только после drain-окна удаляется старый контейнер.
+ */
+export async function deployBlueGreenService(args: {
+  contract: PegasContract;
+  projectRoot: string;
+  projectName: string;
+  runtimeId: string;
+  scenario: string;
+  serviceName: string;
+  deployEnv: NodeJS.ProcessEnv;
+  secretValues: Record<string, string>;
+}): Promise<void> {
+  const { contract, projectRoot, projectName, runtimeId, scenario, serviceName, deployEnv, secretValues } = args;
+  const existing = listSlotContainers(runtimeId, scenario, serviceName);
+  const running = existing.find((container) => container.state === "running" && container.slot);
+  const newSlot: "blue" | "green" = running?.slot === "blue" ? "green" : "blue";
+
+  // Первый blue-green деплой: создаём слот сразу со стабильными alias'ами.
+  if (existing.length === 0) {
+    await runRuntimeCompose(contract, projectRoot, runtimeId, ["up", "-d", "--build"], deployEnv, secretValues, {
+      blueGreen: { service: serviceName, slot: newSlot, active: true },
+    });
+    return;
+  }
+
+  await warnIfLowMemoryForSlots();
+  await runRuntimeCompose(contract, projectRoot, runtimeId, ["up", "-d", "--build"], deployEnv, secretValues, {
+    blueGreen: { service: serviceName, slot: newSlot, active: false },
+  });
+
+  const newContainer = containerName({
+    projectName,
+    scenario,
+    service: `${serviceName}-${newSlot}`,
+    runtimeId,
+  });
+
+  const readiness = await waitForNamedContainer(newContainer);
+  if (!readiness.ready) {
+    child_process.execFileSync("docker", ["rm", "-f", newContainer], { stdio: "ignore" });
+    throw new Error(`Blue-green: новый слот '${newContainer}' не готов: ${readiness.reason ?? "unknown"}`);
+  }
+
+  const projectNetwork = projectNetworkName({ runtimeId, scenario });
+  const service = contract.services[serviceName];
+  const aliases = [
+    serviceName,
+    `${runtimeId}-${scenario}-${serviceName}`,
+    ...(service.networkAliases?.[scenario] ?? []),
+  ];
+  const projectAttach = await reconnectContainerWithAliases(newContainer, projectNetwork, aliases);
+  if (!projectAttach.success) {
+    child_process.execFileSync("docker", ["rm", "-f", newContainer], { stdio: "ignore" });
+    throw new Error(`Blue-green: не удалось выдать alias'ы в сети проекта: ${projectAttach.stderr || projectAttach.stdout}`);
+  }
+  const gatewayAttach = await attachContainerWithAliases(newContainer, "pegas-network", [
+    `${runtimeId}-${scenario}-${serviceName}`,
+  ]);
+  if (!gatewayAttach.success) {
+    child_process.execFileSync("docker", ["rm", "-f", newContainer], { stdio: "ignore" });
+    throw new Error(`Blue-green: не удалось подключить слот к сети шлюза: ${gatewayAttach.stderr || gatewayAttach.stdout}`);
+  }
+
+  const drainMs = Number(process.env.PEGAS_BLUE_GREEN_DRAIN_MS ?? 10_000);
+  await sleepMs(Number.isFinite(drainMs) && drainMs >= 0 ? drainMs : 10_000);
+
+  for (const old of existing) {
+    if (old.slot === newSlot) continue;
+    child_process.execFileSync("docker", ["rm", "-f", old.name], { stdio: "ignore" });
   }
 }
 
@@ -717,7 +883,25 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
       // готовы до up — потребители резолвят pegas:// на алиас пула.
       await ensureSharedPoolsForDeploy({ contract, projectRoot, projectName, runtimeId, env });
       // v3: манифест содержит только driver:"docker"-сервисы сценария; host-сервисы не поднимаем
-      await runRuntimeCompose(contract, projectRoot, runtimeId, [...DEPLOY_COMPOSE_ARGS], { ...deployEnv, PEGAS_ENV: rawScenario }, secretValues);
+      const blueGreenServices = Object.entries(contract.services ?? {})
+        .filter(([, svc]) => svc.strategy?.[env] === "blue-green")
+        .map(([name]) => name);
+      if (blueGreenServices.length > 0) {
+        for (const serviceName of blueGreenServices) {
+          await deployBlueGreenService({
+            contract,
+            projectRoot,
+            projectName,
+            runtimeId,
+            scenario: env,
+            serviceName,
+            deployEnv: { ...deployEnv, PEGAS_ENV: rawScenario },
+            secretValues,
+          });
+        }
+      } else {
+        await runRuntimeCompose(contract, projectRoot, runtimeId, [...DEPLOY_COMPOSE_ARGS], { ...deployEnv, PEGAS_ENV: rawScenario }, secretValues);
+      }
     } catch (err: any) {
       if (gatewayPrepared) {
         // Do not leave an otherwise unused shared Gateway running after a failed first deploy.

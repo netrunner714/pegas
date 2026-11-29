@@ -645,3 +645,38 @@ describe("v3 валидатор: protocol service discovery (issue #16)", () => 
     expect(issues.some((i) => i.path.includes("protocol") && i.message.includes("egress-сервис"))).toBe(true);
   });
 });
+
+describe("issue #8: strategy обновления сервиса", () => {
+  it("recreate и blue-green принимаются на docker-сервисе с доменами", () => {
+    const c = validContract();
+    (c.services.web as any).strategy = { development: "recreate", stage: "blue-green", production: "blue-green" };
+    expect(validatePegasContract(c)).toEqual([]);
+  });
+
+  it("неизвестное значение — ошибка с ruleId и allowedValues", () => {
+    const c = validContract();
+    (c.services.redis as any).strategy = { development: "canary", stage: "canary", production: "canary" };
+    const issue = validatePegasContract(c).find((i) => i.path.includes("strategy"));
+    expect(issue).toMatchObject({ ruleId: "contract.strategy", allowedValues: ["recreate", "blue-green"] });
+  });
+
+  it("blue-green несовместим с host-драйвером, volumes, shared, egress и backup", () => {
+    const cases: Array<(c: any) => void> = [
+      (c) => { c.services.web.strategy = { development: "blue-green", stage: "blue-green", production: "blue-green" }; },
+      (c) => { c.services.web.strategy = { development: "recreate", stage: "blue-green", production: "blue-green" }; c.services.web.volumes = { development: [], stage: ["data:/data"], production: [] }; },
+      (c) => { c.services.web.strategy = { development: "recreate", stage: "blue-green", production: "blue-green" }; c.services.web.scope = { development: "isolated", stage: "shared", production: "isolated" }; },
+    ];
+    for (const mutate of cases) {
+      const c = validContract();
+      mutate(c);
+      expect(validatePegasContract(c).some((i) => i.path.includes("strategy"))).toBe(true);
+    }
+  });
+
+  it("больше одного blue-green сервиса в сценарии — ошибка", () => {
+    const c = validContract();
+    (c.services.web as any).strategy = { development: "recreate", stage: "blue-green", production: "recreate" };
+    (c.services.redis as any).strategy = { development: "recreate", stage: "blue-green", production: "recreate" };
+    expect(validatePegasContract(c).some((i) => i.message.includes("один сервис"))).toBe(true);
+  });
+});

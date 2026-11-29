@@ -33,6 +33,12 @@ export interface RuntimeComposeOptions {
   /** Значения из .env: инжектятся в environment и раскрывают ${PLACEHOLDER}. */
   secretValues?: Record<string, string>;
   /**
+   * issue #8: рендер blue-green слота одного сервиса. Неактивный слот
+   * подключается только к project-network под временным alias'ом — шлюз его
+   * не видит до readiness; активный слот получает стабильные alias'ы.
+   */
+  blueGreen?: { service: string; slot: "blue" | "green"; active: boolean };
+  /**
    * Хэшировать содержимое build context (issue #7). Выключено для read-only
    * операций, которым нужен только compose-проект (например, pegas logs).
    */
@@ -274,6 +280,8 @@ export function createRuntimeCompose(
     // их поднимает deploy до compose up, в манифест они не попадают.
     if (at(service.scope, scenario) === "shared") continue;
 
+    const slotInfo = options.blueGreen?.service === serviceName ? options.blueGreen : null;
+    const composeKey = slotInfo ? `${serviceName}-${slotInfo.slot}` : serviceName;
     const image = at(service.image, scenario);
     const build = at(service.build, scenario);
     const command = at(service.command, scenario);
@@ -321,8 +329,9 @@ export function createRuntimeCompose(
       dependsOn,
       networkAliases: at(service.networkAliases as ScenarioMap<string[]> | undefined, scenario) ?? [],
       egress: egressConfig ? stableValue(egressConfig) : null,
+      slot: slotInfo ? { slot: slotInfo.slot, active: slotInfo.active } : null,
     });
-    serviceHashes[serviceName] = serviceHash;
+    serviceHashes[composeKey] = serviceHash;
 
     const envDomains = getEnvironmentDomains(service, scenario);
     const domainStr = envDomains.length > 0 ? envDomains.join(",") : undefined;
@@ -335,7 +344,7 @@ export function createRuntimeCompose(
       container_name: containerName({
         projectName: contract.projectName,
         scenario,
-        service: serviceName,
+        service: composeKey,
         runtimeId: options.projectId,
       }),
       labels: {
@@ -343,23 +352,42 @@ export function createRuntimeCompose(
         "pegas.scenario": scenario,
         "pegas.project-name": contract.projectName,
         "pegas.service": serviceName,
+        ...(slotInfo ? { "pegas.slot": slotInfo.slot } : {}),
         "pegas.manifest-hash": serviceHash,
         ...(domainStr ? { "pegas.domains": domainStr } : {}),
         ...(publicHost ? { "pegas.public-host": publicHost } : {}),
       },
-      // issue #10: проект живёт в собственной сети. Шлюз подключается к ней
-      // отдельно (connect), поэтому общая pegas-network сервисам не нужна.
-      networks: {
-        "project-network": {
-          aliases: Array.from(
-            new Set([
-              serviceName,
-              `${options.projectId}-${scenario}-${serviceName}`,
-              ...(at(service.networkAliases as ScenarioMap<string[]> | undefined, scenario) ?? []),
-            ])
-          ),
-        },
-      },
+      // issue #10: обычный сервис живёт только в проектной сети. Active
+      // blue-green слот дополнительно публикует стабильный alias для шлюза,
+      // неактивный — только временный alias в проектной сети.
+      networks: !slotInfo
+        ? {
+            "project-network": {
+              aliases: Array.from(
+                new Set([
+                  serviceName,
+                  `${options.projectId}-${scenario}-${serviceName}`,
+                  ...(at(service.networkAliases as ScenarioMap<string[]> | undefined, scenario) ?? []),
+                ])
+              ),
+            },
+          }
+        : slotInfo.active
+          ? {
+              "project-network": {
+                aliases: Array.from(
+                  new Set([
+                    serviceName,
+                    `${options.projectId}-${scenario}-${serviceName}`,
+                    ...(at(service.networkAliases as ScenarioMap<string[]> | undefined, scenario) ?? []),
+                  ])
+                ),
+              },
+              "pegas-network": { aliases: [`${options.projectId}-${scenario}-${serviceName}`] },
+            }
+          : {
+              "project-network": { aliases: [composeKey] },
+            },
     };
 
     if (build) {
@@ -470,7 +498,7 @@ export function createRuntimeCompose(
     }
     if (volumeList.length > 0) generated.volumes = volumeList;
 
-    services[serviceName] = generated;
+    services[composeKey] = generated;
 
     // Автобэкап PostgreSQL: Pegas добавляет сайдкар в тот же compose-проект.
     // Политика — в контракте; cron/systemd на хосте не нужны.
@@ -565,8 +593,9 @@ export function createRuntimeCompose(
     name: composeProject,
     services,
     networks: {
-      // issue #10: только private network проекта. Общая pegas-network —
-      // транспорт шлюза, сервисы к ней не подключаются.
+      // Транспорт шлюза; обычные сервисы к нему не подключаются, но active
+      // blue-green слот публикует здесь стабильный alias для маршрута.
+      "pegas-network": { external: true, name: "pegas-network" },
       "project-network": {
         external: true,
         name: projectNetworkName({ runtimeId: options.projectId, scenario }),

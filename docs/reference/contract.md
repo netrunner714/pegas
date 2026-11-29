@@ -39,6 +39,7 @@
 | `port` | map | Логический TCP-порт; обязателен при `domains`. Основа алиаса и `PEGAS_CONTEXT` |
 | `ports` | map | Проброс на хост (compose-синтаксис); `[]` вне development — норма (закрытый сервис) |
 | `publicHost` | map | **DNS-имя** (строка, не объект!) для публичного TCP-сервиса; Caddy его не маршрутизирует, TLS — ответственность сервиса |
+| `strategy` | map | Стратегия обновления: `recreate` (default) или `blue-green` (issue #8). Blue-green — только stateless docker-сервис с `domains`, без `volumes`, `backup`, `egress` и `scope: "shared"`; в первой версии — один такой сервис на сценарий |
 | `protocol` | map | Схема endpoint-а для service discovery: `http`, `https`, `grpc`, `postgresql`, `mysql`, `mongodb`, `amqp`… Формат `[a-z][a-z0-9+.-]*`. Без объявления схема выводится по образу (redis/postgresql/http); для бинарных образов `pegas check` предупреждает |
 | `domains` | map | HTTP-домены шлюза; строго для HTTP-сервисов. Не-HTTP наружу — `ports` + `publicHost` |
 | `cors` | map | CORS-заголовки: `true` (все домены проекта) или объект `{ origins, methods, credentials }` |
@@ -144,6 +145,6 @@
 - **Shared-пулы.** Арендатор живёт в общем инстансе; идентичность учитывает семейство образа и (для расширений) хэш ссылки. Старый безымянный пул с другим образом не используется: deploy завершается ошибкой до запуска.
 - **`protocol` без объявления** выводится по образу (redis/postgresql/http). Для бинарных образов `pegas check` предупреждает, но гарантии протокола нет — объявляйте явно.
 - **Cookie root domain.** Встроенный PSL курируемый, а не полный; неизвестный суффикс трактуется как обычный домен. Для экзотических зон задавайте `PEGAS_COOKIE_DOMAIN`.
-- **Zero-downtime не гарантируется** для single-instance сервисов: при обновлении контейнер пересоздаётся до readiness нового (blue-green — issue #8).
+- **Zero-downtime — только для opt-in blue-green** stateless-сервисов (`strategy: "blue-green"`): новый слот получает alias после readiness, старый удаляется после drain. Остальные сервисы пересоздаются и имеют короткое окно; stateful-сервисы в blue-green не участвуют.
 - **Проекты изолированы по сети.** Каждый проект — в своей private bridge-сети; шлюз подключается только к сетям маршрутизируемых проектов. Межпроектный доступ — только через shared-ресурсы; прямой egress контейнера сохраняется.
 - **Автобэкап PostgreSQL в контракте** пишет дампы в named-volume на том же хосте; off-host хранение и алерты — вне области Pegas.

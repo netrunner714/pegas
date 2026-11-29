@@ -5,6 +5,12 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [4.3.16] — 2026-11-29
+
+### Added
+
+- **Blue-green обновление без разрыва трафика (issue #8).** Поле `strategy: { <scenario>: "blue-green" }` для stateless docker-сервиса с `domains` (без `volumes`, `backup`, `egress` и `scope: "shared"`; в первой версии — один такой сервис на сценарий). Deploy поднимает неактивный слот без стабильных alias'ов, ждёт readiness, добавляет alias'ы в сеть проекта и шлюза, выдерживает drain (10 с, настраивается `PEGAS_BLUE_GREEN_DRAIN_MS`) и удаляет старый контейнер. Сбой readiness/подключения удаляет новый слот, не трогая трафик. При свободной памяти < 512 MB выводится предупреждение; stateful-сервисы остаются на `recreate`.
+
 ## [4.3.15] — 2026-11-29
 
 ### Changed

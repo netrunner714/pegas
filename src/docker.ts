@@ -206,6 +206,35 @@ export async function connectContainerToNetwork(
   return result;
 }
 
+/** Подключает контейнер к сети с набором alias'ов (issue #8: стабильные имена слота). */
+export async function attachContainerWithAliases(
+  containerName: string,
+  networkName: string,
+  aliases: string[]
+): Promise<CommandResult> {
+  const args = ["network", "connect"];
+  for (const alias of aliases) args.push("--alias", alias);
+  args.push(networkName, containerName);
+  const result = await runCommand("docker", args);
+  if (!result.success && /already exists|already connected/i.test(result.stderr + result.stdout)) {
+    return { success: true, stdout: result.stdout, stderr: "" };
+  }
+  return result;
+}
+
+/** Переподключает контейнер к сети, заменяя набор alias'ов (идемпотентно). */
+export async function reconnectContainerWithAliases(
+  containerName: string,
+  networkName: string,
+  aliases: string[]
+): Promise<CommandResult> {
+  const disconnect = await runCommand("docker", ["network", "disconnect", networkName, containerName]);
+  if (!disconnect.success && !/is not connected|No such container/i.test(disconnect.stderr + disconnect.stdout)) {
+    return disconnect;
+  }
+  return attachContainerWithAliases(containerName, networkName, aliases);
+}
+
 /** Шлюз подключается к private network проекта, чтобы маршрутизировать upstream. */
 export async function attachGatewayToNetwork(networkName: string): Promise<CommandResult> {
   return connectContainerToNetwork("pegas-gateway", networkName, "pegas-gateway");
