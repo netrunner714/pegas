@@ -16,6 +16,8 @@
 | [principles/declarative-runtime.md](./principles/declarative-runtime.md) | RFC: декларативный рантайм Pegas 2.0 (реализован в 2.x) — решения D1–D20, историческая запись |
 | [rfc/RFC_CONTRACT_V3.md](./rfc/RFC_CONTRACT_V3.md) | RFC контракта v3 (реализован в 3.0.0): Zero Scalars, сценарные карты, секреты посервисно, pegas:// |
 | [rfc/RFC_UX_V3.md](./rfc/RFC_UX_V3.md) | RFC UX v3 (реализован в 3.0.0): connect/disconnect, check рид-онли, тонкий init, strict-флаги |
+| [rfc/RFC_BLUE_GREEN.md](./rfc/RFC_BLUE_GREEN.md) | RFC blue-green деплоя (issue #8): слоты, переключение upstream, drain — черновик на согласование |
+| [rfc/RFC_NETWORK_ISOLATION.md](./rfc/RFC_NETWORK_ISOLATION.md) | RFC изоляции сетей (issue #10): private network на проект, избирательное подключение шлюза и shared-пулов |
 
 ## Правило раздела
 
