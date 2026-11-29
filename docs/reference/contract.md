@@ -46,7 +46,8 @@
 | `volumes` | map | Named-тома по сценариям (compose short syntax). Для `postgres:18+` том монтируется в `/var/lib/postgresql`: образы 18+ хранят данные в каталогах по мажорным версиям, монтирование в `/var/lib/postgresql/data` приводит к рестарт-лупу контейнера |
 | `dependsOn` | map | Зависимости: `{ "<имя>": { "condition": "service_healthy" \| "service_started" } }`; в host-сценариях — только пустой объект |
 | `healthcheck` | map | Проба: `{ test, interval, timeout, retries }` (compose-формат) |
-| `networkAliases` | map | Дополнительные DNS-имена сервиса в общей `pegas-network` (например `egress-proxy`), чтобы соседние проекты обращались по стабильному имени, а не к scoped-алиасу `<runtimeId>-<scenario>-<service>`. Имя обязано быть уникальным в сценарии; scoped-алиас сохраняется рядом. Внутри проекта сервис по-прежнему доступен по своему имени |
+| `networkAliases` | map | Дополнительные DNS-имена сервиса в общей `pegas-network`, чтобы соседние проекты обращались по стабильному имени, а не к scoped-алиасу `<runtimeId>-<scenario>-<service>`. Имя обязано быть уникальным в сценарии; scoped-алиас сохраняется рядом. Внутри проекта сервис по-прежнему доступен по своему имени |
+| `egress` | object | HTTP-прокси с VLESS/Reality-выходом: `{ "secret": "EGRESS_VLESS_URL" }`. Pegas генерирует Xray-конфиг из секрета, монтирует через compose-`configs`, не публикует порт; сервис доступен как `pegas://<имя>` (scheme `http`). Требует `image`, `port` и секрет в `secrets`; запрещены `build`, `ports`, `scope: "shared"` |
 | `backup` | map | Автобэкап PostgreSQL: `{ "every": "1h", "keep": 24 }` или `null` (выключено). Pegas сам добавляет в compose сайдкар `db-backup` с `pg_dump -Fc` и named-volume. Только docker-сервис с образом postgres/pgvector, без `build` и `scope: "shared"`. Пароль — из секрета `passwordSecret` (по умолчанию `POSTGRES_PASSWORD`), пользователь/база — из env `POSTGRES_USER`/`POSTGRES_DB` |
 
 ## Сценарные карты (Zero Scalars)
