@@ -5,6 +5,40 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [5.0.0] — 2026-11-29
+
+Релиз собирает изменения, накопленные после опубликованной 4.3.0 (промежуточные 4.3.1–4.3.16 в реестр не публиковались).
+
+### Breaking
+
+- **Сеть проектов изолирована.** Сервисы больше не подключаются к общей `pegas-network`: каждый проект и сценарий живёт в private bridge-сети `pegas-net-<id>-<сценарий>`. Шлюз подключается к сети проекта при `connect`, shared-пулы — при `deploy`. Межпроектный доступ через `networkAliases` больше не работает: для общих ресурсов используйте `scope: "shared"`.
+- **Миграция.** Существующие контейнеры переезжают в private network при следующем `deploy` проекта; откат — вернуться на 4.3.x и передеплоить. Gateway и пулы переподключаются автоматически.
+
+### Added
+
+- Blue-green обновление без разрыва трафика: `strategy: "blue-green"` для stateless docker-сервисов.
+- Машинные диагностики `check --json`/`deploy --json` (`code`, `stage`, `path`, `allowedValues`, `ruleId`).
+- `pegas types` — типизированная обёртка Runtime SDK (опечатки ловит `tsc`).
+- `deploy --dry-run --resolve` — полный безопасный план с redaction секретов.
+- `services.<name>.protocol` — явная схема service discovery.
+- Per-service host-контексты (`PEGAS_SERVICE`), встроенный PSL для cookie root domain.
+- Машинные настройки шлюза (`PEGAS_GATEWAY_*`, `PEGAS_ACME_EMAIL`) и site-level ACME email проекта.
+
+### Fixed
+
+- `pegas logs` ищет контейнеры по метке сценария; `deploy --dry-run` полностью read-only.
+- Строгая грамматика доменов, CORS без localhost в production, wildcard-origin запрещён.
+- Shared-пулы: идентичность по образу, проверка фиксированного порта, безопасная обработка старых пулов.
+- Build fingerprint учитывает содержимое контекста и Dockerfile.
+- `connect`/`disconnect` — транзакции с lock, validate/reload и rollback.
+- Caddy-бинарник проверяется по SHA-512, образ шлюза закреплён по версии.
+
+### Upgrade notes
+
+- `pegas update` (локально) или `pegas upgrade` (глобально), затем `pegas deploy -s <scenario>` по одному проекту для миграции сети.
+- Проектам с межпроектными `networkAliases` нужен shared-ресурс или отдельное решение о явной декларации.
+- На неподдерживаемой платформе скачивание Caddy теперь отклоняется (нет закреплённого checksum).
+
 ## [4.3.16] — 2026-11-29
 
 ### Added
