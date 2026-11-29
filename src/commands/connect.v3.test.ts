@@ -178,6 +178,21 @@ describe("connect: host-контекст для Runtime SDK (.pegas/context.json
     expect(ctx.services.web.port).toBe(3000);
   });
 
+
+  it("issue #15: каждый host-сервис получает собственный context.<service>.json", async () => {
+    const dir = await tmpProject();
+    const gwDir = path.join(dir, "gw");
+    await handleConnect({ cwd: dir, gatewayDir: gwDir, skipGatewayEnsure: true, skipReload: true, noExit: true });
+    const web = JSON.parse(await fs.readFile(path.join(dir, ".pegas", "context.web.json"), "utf-8"));
+    const api = JSON.parse(await fs.readFile(path.join(dir, ".pegas", "context.api.json"), "utf-8"));
+    expect(web.service).toBe("web");
+    expect(api.service).toBe("api");
+    expect(Object.keys(web.services).sort()).toEqual(["api", "redis", "web"]);
+    // docker-сервис per-service контекст не получает
+    const redisFile = await fs.access(path.join(dir, ".pegas", "context.redis.json")).then(() => true, () => false);
+    expect(redisFile).toBe(false);
+  });
+
   it("dryRun не пишет context.json", async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "pegas-ctx-dry-"));
     await fs.writeFile(path.join(dir, "pegas.json"), JSON.stringify(contract));

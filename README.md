@@ -177,7 +177,7 @@ const api = services().api.internalUrl;  // адрес соседнего сер
 const key = secret("DATABASE_URL");      // секрет с понятной ошибкой
 ```
 
-Контекст инжектится в каждый контейнер переменной `PEGAS_CONTEXT`. Код не парсит
+Контекст инжектится в каждый контейнер переменной `PEGAS_CONTEXT`; у host-сервисов его заменяет файл `.pegas/context.json`, а при нескольких host-сервисах нужный выбирается переменной `PEGAS_SERVICE` (`.pegas/context.<service>.json`). Код не парсит
 `process.env` и не ветвится по средам: сценарий выбирает запуск, код читает готовые значения.
 
 ### Service discovery: `pegas://`

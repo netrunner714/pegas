@@ -91,10 +91,35 @@ export function getContext(): SdkContext {
     cached = parseContext(fromEnv, "PEGAS_CONTEXT");
     return cached;
   }
-  const candidates = [
-    path.join(process.cwd(), ".pegas", "context.json"),
-    path.join(fileURLToPath(new URL(".", import.meta.url)), ".pegas", "context.json"),
+  const requestedService = process.env.PEGAS_SERVICE?.trim();
+  if (requestedService && !/^[a-z0-9][a-z0-9_-]*$/.test(requestedService)) {
+    throw new PegasRuntimeError(
+      `PEGAS_SERVICE "${requestedService}" не похож на имя сервиса: [a-z0-9][a-z0-9_-]*.`
+    );
+  }
+
+  const pegasDirs = [
+    path.join(process.cwd(), ".pegas"),
+    path.join(fileURLToPath(new URL(".", import.meta.url)), ".pegas"),
   ];
+
+  // issue #15: несколько host-сервисов получают собственные context.<service>.json;
+  // PEGAS_SERVICE выбирает нужный, а не первый из списка.
+  if (requestedService) {
+    for (const dir of pegasDirs) {
+      const file = path.join(dir, `context.${requestedService}.json`);
+      let raw: string;
+      try {
+        raw = readFileSync(file, "utf8");
+      } catch {
+        continue;
+      }
+      cached = parseContext(raw, file);
+      return cached;
+    }
+  }
+
+  const candidates = pegasDirs.map((dir) => path.join(dir, "context.json"));
   for (const file of candidates) {
     let raw: string;
     try {
@@ -102,7 +127,17 @@ export function getContext(): SdkContext {
     } catch {
       continue;
     }
-    cached = parseContext(raw, file);
+    const parsed = parseContext(raw, file);
+    if (requestedService) {
+      if (!parsed.services[requestedService]) {
+        throw new PegasRuntimeError(
+          `PEGAS_SERVICE "${requestedService}" отсутствует в контексте ${file}. Доступны: ${Object.keys(parsed.services).join(", ")}.`
+        );
+      }
+      cached = { ...parsed, service: requestedService };
+      return cached;
+    }
+    cached = parsed;
     return cached;
   }
   throw new PegasRuntimeError(

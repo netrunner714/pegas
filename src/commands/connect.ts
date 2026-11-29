@@ -278,6 +278,13 @@ export async function handleConnect(options: ConnectOptions = {}): Promise<void>
       if (!options.dryRun) {
         await fs.mkdir(path.dirname(contextFile), { recursive: true });
         await fs.writeFile(contextFile, ctxJson, "utf-8");
+        // issue #15: у каждого host-сервиса свой контекст; SDK выбирает его по
+        // PEGAS_SERVICE, а не по «первому сервису в списке».
+        for (const hostService of hostServices) {
+          const perServiceFile = path.join(projectRoot, ".pegas", `context.${hostService}.json`);
+          if (perServiceFile === contextFile) continue;
+          await fs.writeFile(perServiceFile, buildSdkContext(contract, scenario, runtimeId, hostService), "utf-8");
+        }
       }
     }
   }

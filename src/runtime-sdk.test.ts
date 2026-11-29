@@ -124,3 +124,65 @@ it("optionalSecret: задан → значение, не задан → undefin
   delete process.env["OPT_SEC_TEST"];
   expect(optionalSecret("OPT_SEC_TEST")).toBeUndefined();
 });
+
+it("issue #15: PEGAS_SERVICE выбирает context.<service>.json, а не первый сервис", async () => {
+  const fs = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const prevCwd = process.cwd();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "pegas-sdk-multi-"));
+  const { _resetForTests } = await import("./runtime-sdk.js");
+  try {
+    const services = { ...ctx.services, api: { driver: "docker", port: 4000, scheme: "http" } };
+    const base = { project: "multi", projectId: "multi-1", scenario: "development", services };
+    await fs.mkdir(path.join(dir, ".pegas"), { recursive: true });
+    await fs.writeFile(path.join(dir, ".pegas", "context.web.json"), JSON.stringify({ ...base, service: "web" }));
+    await fs.writeFile(
+      path.join(dir, ".pegas", "context.api.json"),
+      JSON.stringify({ ...base, service: "api", env: { ONLY_API: "1" } })
+    );
+    process.chdir(dir);
+    delete process.env.PEGAS_CONTEXT;
+    process.env.PEGAS_SERVICE = "api";
+    _resetForTests();
+    const { currentService, config } = await import("./runtime-sdk.js");
+    expect(currentService().name).toBe("api");
+    expect(currentService().port).toBe(4000);
+    expect(config("ONLY_API")).toBe("1");
+  } finally {
+    process.chdir(prevCwd);
+    delete process.env.PEGAS_SERVICE;
+    _resetForTests();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+it("issue #15: неизвестный PEGAS_SERVICE — понятная ошибка без выхода за .pegas", async () => {
+  const fs = await import("node:fs/promises");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const prevCwd = process.cwd();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "pegas-sdk-bad-"));
+  const { _resetForTests } = await import("./runtime-sdk.js");
+  try {
+    await fs.mkdir(path.join(dir, ".pegas"), { recursive: true });
+    await fs.writeFile(
+      path.join(dir, ".pegas", "context.json"),
+      JSON.stringify({ project: "x", projectId: "x", scenario: "development", service: "web", services: { web: { driver: "bun", scheme: "http" } } })
+    );
+    process.chdir(dir);
+    delete process.env.PEGAS_CONTEXT;
+    process.env.PEGAS_SERVICE = "postgress";
+    _resetForTests();
+    const { getContext } = await import("./runtime-sdk.js");
+    expect(() => getContext()).toThrow(/отсутствует в контексте.*Доступны: web/);
+    process.env.PEGAS_SERVICE = "../escape";
+    _resetForTests();
+    expect(() => getContext()).toThrow(/не похож на имя сервиса/);
+  } finally {
+    process.chdir(prevCwd);
+    delete process.env.PEGAS_SERVICE;
+    _resetForTests();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
