@@ -148,6 +148,7 @@ pegas deploy -s production
 | `pegas down -s <scenario>` | Остановить контейнеры; маршруты connect сохраняются |
 | `pegas logs -f [service]` | Логи контейнеров (Ctrl+C только отвязывает вывод) |
 | `pegas status` | Дашборд шлюза: контейнеры, маршруты, домены |
+| `pegas types -s <scenario>` | Типизированная обёртка Runtime SDK: ключи сервисов проверяет `tsc` |
 | `pegas ca <install\|remove>` | Доверенный локальный HTTPS: Root CA |
 | `pegas update` | Обновить pegas (`--latest` для мажоров) |
 

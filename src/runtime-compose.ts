@@ -91,7 +91,7 @@ export { getDockerServices } from "./contract.js";
  * Схема URL по образу docker-образа (как в v2 internalUrl): redis → redis://,
  * postgres → postgresql://, остальное — http://.
  */
-function schemeForService(
+export function schemeForService(
   service: { egress?: unknown; protocol?: ScenarioMap<string> } | undefined,
   scenario: string,
   image: string | undefined

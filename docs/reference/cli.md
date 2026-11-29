@@ -148,6 +148,25 @@ pegas deploy -s development --dry-run
 pegas deploy -s production --dry-run --resolve --json
 ```
 
+### `pegas types -s <scenario> [options]`
+
+Generate typed Runtime SDK wrappers from pegas.json for a scenario
+
+Флаги:
+
+```text
+-s, --scenario <name>  Целевой сценарий из pegas.json (например, development, production, stage)
+--out <path>           Write the generated module to this path (relative to project root); stdout by default
+--cwd <path>           Целевой каталог проекта
+```
+
+Примеры:
+
+```bash
+pegas types -s production --out src/pegas.runtime.generated.ts
+pegas types -s development
+```
+
 ### `pegas down [options]`
 
 Удаляет контейнеры проекта и его маршруты из Caddy

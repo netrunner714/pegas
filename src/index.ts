@@ -12,6 +12,7 @@ import { handleUpgrade } from "./commands/upgrade.js";
 import { handleConnect } from "./commands/connect.js";
 import { handleInit } from "./commands/init.js";
 import { handleDisconnect } from "./commands/disconnect.js";
+import { handleGenerateTypes } from "./commands/generate-types.js";
 
 import { VERSION } from "./version.js";
 import { generateHelpText, getParseArgsOptions } from "./help.js";
@@ -67,6 +68,7 @@ export async function main(argv = process.argv.slice(2), options: MainOptions = 
     handleConnect: options.dispatchers?.handleConnect || handleConnect,
     handleDisconnect: options.dispatchers?.handleDisconnect || handleDisconnect,
     handleDeploy: options.dispatchers?.handleDeploy || handleDeploy,
+    handleGenerateTypes: (options.dispatchers as any)?.handleGenerateTypes || handleGenerateTypes,
     handleDown: options.dispatchers?.handleDown || handleDown,
     handleLogs: options.dispatchers?.handleLogs || handleLogs,
     handleStatus: options.dispatchers?.handleStatus || handleStatus,
@@ -232,6 +234,16 @@ export async function main(argv = process.argv.slice(2), options: MainOptions = 
         ...(values["dry-run"] ? { dryRun: true } : {}),
         ...(values.resolve ? { resolve: true } : {}),
         json: values.json as boolean | undefined,
+        ...(options.noExit !== undefined ? { noExit: options.noExit } : {}),
+      });
+      break;
+    }
+
+    case "types": {
+      await dispatch.handleGenerateTypes({
+        scenario: values.scenario as string | undefined,
+        out: values.out as string | undefined,
+        cwd: values.cwd as string | undefined,
         ...(options.noExit !== undefined ? { noExit: options.noExit } : {}),
       });
       break;

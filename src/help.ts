@@ -253,6 +253,36 @@ export const COMMANDS: CliCommandDef[] = [
     ],
   },
   {
+    name: "types",
+    summary: "Generate typed Runtime SDK wrappers from pegas.json for a scenario",
+    usage: "types -s <scenario> [options]",
+    options: [
+      {
+        name: "scenario",
+        type: "string",
+        short: "s",
+        placeholder: "<name>",
+        description: "Scenario whose services become the typed map (required)",
+      },
+      {
+        name: "out",
+        type: "string",
+        placeholder: "<path>",
+        description: "Write the generated module to this path (relative to project root); stdout by default",
+      },
+      {
+        name: "cwd",
+        type: "string",
+        placeholder: "<path>",
+        description: "Target project directory",
+      },
+    ],
+    examples: [
+      "$ pegas types -s production --out src/pegas.runtime.generated.ts",
+      "$ pegas types -s development",
+    ],
+  },
+  {
     name: "down",
     summary: "Remove project containers and Caddy routes (all environments, or one with --env)",
     usage: "down [options]",

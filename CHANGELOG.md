@@ -5,6 +5,12 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [4.3.11] — 2026-11-29
+
+### Added
+
+- **`pegas types -s <scenario>` (issue #21).** Генерирует типизированную обёртку Runtime SDK: точные ключи сервисов выбранного сценария без index signature, литеральные `port`, `domains`, `scheme`, `driver` и типизированный `currentService().name`. Опечатка вроде `services().postgress` теперь ошибка компиляции, а не runtime-сбой. Генерация детерминированная; `--out` пишет файл, без него модуль выводится в stdout. Рантайм SDK не меняется.
+
 ## [4.3.10] — 2026-11-29
 
 ### Added
