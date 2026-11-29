@@ -256,7 +256,7 @@ export async function ensureGatewayContainer(gatewayDir: string): Promise<Comman
   const override = JSON.stringify({
     services: {
       caddy: {
-        labels: { "pegas.gateway": "true" },
+        labels: { "pegas.gateway": "true", "pegas.gateway-dir": gatewayDir },
         networks: { "pegas-network": { aliases: ["pegas-gateway"] } },
       },
     },
@@ -311,9 +311,23 @@ export async function stopGatewayIfUnused(gatewayDir: string): Promise<CommandRe
     "ps", "-q", "--filter", "label=pegas.gateway=true",
   ]);
   if (!gatewayContainers.success) return gatewayContainers;
-  if (!gatewayContainers.stdout.trim()) return { success: true, stdout: "Gateway is already stopped.", stderr: "" };
+  const ids = gatewayContainers.stdout.split(/\s+/).filter(Boolean);
+  if (ids.length === 0) return { success: true, stdout: "Gateway is already stopped.", stderr: "" };
 
-  const stopped = await runCommand("docker", ["stop", ...gatewayContainers.stdout.split(/\s+/).filter(Boolean)]);
+  // issue: несколько каталогов шлюза (тесты, альтернативный PEGAS_DIR) не должны
+  // останавливать чужой работающий шлюз. Останавливаем только свой контейнер.
+  const owned: string[] = [];
+  for (const id of ids) {
+    const inspected = await runCommand("docker", [
+      "inspect", id, "--format", '{{index .Config.Labels "pegas.gateway-dir"}}',
+    ]);
+    if (inspected.success && inspected.stdout.trim() === gatewayDir) owned.push(id);
+  }
+  if (owned.length === 0) {
+    return { success: true, stdout: "Gateway is already stopped.", stderr: "" };
+  }
+
+  const stopped = await runCommand("docker", ["stop", ...owned]);
   if (!stopped.success) return stopped;
   return { success: true, stdout: "Shared Gateway stopped: no Pegas projects depend on it.", stderr: "" };
 }

@@ -165,6 +165,7 @@ describe("shared gateway container management", () => {
     execFileImpl = (cmd, args) => {
       if (args[0] === "ps" && args.includes("-aq")) return "";
       if (args[0] === "ps") return "gw1\ngw2\n";
+      if (args[0] === "inspect") return gatewayDir;
       if (args[0] === "stop") { stopped.push(args.join(" ")); return ""; }
       return "";
     };
@@ -173,6 +174,21 @@ describe("shared gateway container management", () => {
     expect(res.stdout).toContain("Shared Gateway stopped");
     expect(stopped[0]).toContain("gw1");
     expect(stopped[0]).toContain("gw2");
+  });
+
+  it("не останавливает шлюз, принадлежащий другому каталогу", async () => {
+    const stopped: string[] = [];
+    execFileImpl = (cmd, args) => {
+      if (args[0] === "ps" && args.includes("-aq")) return "";
+      if (args[0] === "ps") return "foreign-gw\n";
+      if (args[0] === "inspect") return "/some/other/gateway";
+      if (args[0] === "stop") { stopped.push(args.join(" ")); return ""; }
+      return "";
+    };
+    const res = await stopGatewayIfUnused(gatewayDir);
+    expect(res.success).toBe(true);
+    expect(res.stdout).toContain("already stopped");
+    expect(stopped.length).toBe(0);
   });
 
   it("reports an already-stopped gateway without calling docker stop", async () => {

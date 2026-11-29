@@ -5,6 +5,12 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [5.0.2] — 2026-11-29
+
+### Fixed
+
+- **Чужой/тестовый gateway-dir больше не останавливает основной шлюз.** Контейнер шлюза помечается `pegas.gateway-dir`, а `stopGatewayIfUnused()` останавливает только контейнер своего каталога. Раньше прогон тестов `disconnect`/`down` с временным gateway-dir мог остановить реальный локальный Gateway (симптом: `pegas connect` сработал, а через пару минут домен перестал отвечать).
+
 ## [5.0.1] — 2026-11-29
 
 ### Fixed
