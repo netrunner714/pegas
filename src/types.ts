@@ -171,8 +171,8 @@ export interface ServiceContract {
   egress?: ServiceEgress;
   /** Несекретные значения конфигурации (Zero Scalars: карта сценариев на каждый ключ). */
   env?: Record<string, ScenarioMap<string>>;
-  /** CORS-сервисов; false/undefined — без заголовков. */
-  cors?: ScenarioMap<boolean>;
+  /** CORS-сервисов; false/undefined — без заголовков. Объект включает явную policy (origins, credentials, methods). */
+  cors?: ScenarioMap<boolean | string[] | import("./types.js").CorsConfig>;
   /**
    * Имена секретных ключей, требуемых сервисом (интерфейс зависимостей).
    * Значения — из .env (dev) / CI-хранилища (prod). Замещает v2 envFile/root secrets.
@@ -269,6 +269,8 @@ export interface RouteSnippetOptions {
   routes?: Record<string, string | { to: string; websocket?: boolean }>;
   cors?: boolean | string[] | import("./types.js").CorsConfig;
   corsOrigins?: string[];
+  /** Разрешить localhost/127.0.0.1 в CORS: только development (issue #12). */
+  allowLocalhost?: boolean;
   /**
    * Метаданные маршрута (issue #30): записываются комментарием `# pegas:...`
    * перед блоком домена. По ним `pegas status` определяет сервис, сценарий и

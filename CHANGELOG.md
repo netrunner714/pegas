@@ -5,6 +5,18 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [4.3.3] — 2026-11-29
+
+### Fixed
+
+- **CORS не доверяет localhost в production (issue #12).** Localhost/127.0.0.1 попадают в allowlist только в development-сценарии. `connect` передаёт политику `cors` из контракта как есть, поэтому `credentials`, `methods` и прочие поля объекта наконец применяются; wildcard-origin в контракте отклоняется валидатором.
+- **Строгая грамматика доменов (issue #11).** Валидатор проверяет hostname по DNS-меткам в punycode-форме: переводы строк, пробелы, подчёркивания и wildcard запрещены. CORS-регэксп экранирует метасимволы, а не только точки.
+- **`scope: "shared"` требует фактический порт пула (issue #35).** PostgreSQL-пул слушает 5432, Redis — 6379; значение `port`, отличное от порта образа, отклоняется до деплоя, а не ломает публикацию и `pegas://`-адрес.
+
+### Added
+
+- **Матрица проверок в `deploy --dry-run --json` (issue #22).** Ответ теперь содержит `deployability` и `checks` (`passed`, `warning`, `not_checked`): DNS-предупреждения нестрогой проверки входят в JSON, а шаги, которые dry-run намеренно не выполняет (образы, build, host-порты, readiness), явно помечены `not_checked`. `status: valid` означает структурную валидность плана, а не гарантию запуска.
+
 ## [4.3.2] — 2026-11-29
 
 ### Fixed

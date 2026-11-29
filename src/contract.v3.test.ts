@@ -491,3 +491,88 @@ describe("v3 валидатор: networkAliases", () => {
     expect(validatePegasContract(c).some((i) => i.message.includes('несовместимы с driver: "bun"'))).toBe(true);
   });
 });
+
+describe("v3 валидатор: shared-пул с фиксированным портом (issue #35)", () => {
+  it("shared postgres с портом ≠ 5432 — ошибка до деплоя", () => {
+    const c = validContract();
+    (c.services as any).db = {
+      runtime: { development: { driver: "docker" }, stage: { driver: "docker" }, production: { driver: "docker" } },
+      image: { development: "postgres:18-alpine", stage: "postgres:18-alpine", production: "postgres:18-alpine" },
+      port: { development: 15432, stage: 5432, production: 5432 },
+      scope: { development: "shared", stage: "isolated", production: "isolated" },
+      shared: { development: { name: "myapp_db" }, stage: null, production: null },
+    };
+    const issues = validatePegasContract(c);
+    expect(issues.some((i) => i.path.includes("port") && i.message.includes("5432") && i.message.includes("15432"))).toBe(true);
+  });
+
+  it("shared redis с портом ≠ 6379 — ошибка до деплоя", () => {
+    const c = validContract();
+    (c.services.redis as any).scope = { development: "shared", stage: "isolated", production: "isolated" };
+    (c.services.redis as any).shared = { development: { name: "myapp_cache" }, stage: null, production: null };
+    (c.services.redis as any).port.development = 6380;
+    const issues = validatePegasContract(c);
+    expect(issues.some((i) => i.path.includes("port") && i.message.includes("6379"))).toBe(true);
+  });
+});
+
+describe("v3 валидатор: cors policy (issue #12)", () => {
+  it("wildcard origin запрещён — CORS только из явного allowlist", () => {
+    const c = validContract();
+    (c.services.web as any).cors = {
+      development: ["https://app.my-app.localhost"],
+      stage: { origins: ["*"], credentials: true },
+      production: false,
+    };
+    const issues = validatePegasContract(c);
+    expect(issues.some((i) => i.path.includes("cors") && i.message.includes("wildcard"))).toBe(true);
+  });
+
+  it("объект cors с явным credentials проходит валидацию", () => {
+    const c = validContract();
+    (c.services.web as any).cors = {
+      development: true,
+      stage: { origins: ["https://app.example.com"], credentials: true, methods: ["GET", "POST"], maxAge: 600 },
+      production: false,
+    };
+    expect(validatePegasContract(c)).toEqual([]);
+  });
+
+  it("невалидный credentials отклоняется", () => {
+    const c = validContract();
+    (c.services.web as any).cors = {
+      development: false,
+      stage: { origins: ["https://app.example.com"], credentials: "yes" },
+      production: false,
+    };
+    expect(validatePegasContract(c).some((i) => i.path.includes("cors.credentials"))).toBe(true);
+  });
+});
+
+describe("v3 валидатор: строгая грамматика доменов (issue #11)", () => {
+  function withDomain(domain: string): ReturnType<typeof validatePegasContract> {
+    const c = validContract();
+    (c.services.web as any).domains.production = [domain];
+    return validatePegasContract(c);
+  }
+
+  it("перевод строки в домене — ошибка", () => {
+    expect(withDomain("api.example.com\n").some((i) => i.path.includes("domains") && i.message.includes("управляющие"))).toBe(true);
+  });
+
+  it("пробел внутри домена — ошибка", () => {
+    expect(withDomain("api example.com").some((i) => i.message.includes("управляющие"))).toBe(true);
+  });
+
+  it("wildcard-домен — ошибка", () => {
+    expect(withDomain("*.example.com").some((i) => i.message.includes("wildcard"))).toBe(true);
+  });
+
+  it("подчёркивание в метке — ошибка", () => {
+    expect(withDomain("api_test.example.com").some((i) => i.message.includes("DNS-метка"))).toBe(true);
+  });
+
+  it("IDN проверяется в punycode-форме и принимается", () => {
+    expect(withDomain("приложение.рф")).toEqual([]);
+  });
+});

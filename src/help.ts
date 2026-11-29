@@ -236,7 +236,7 @@ export const COMMANDS: CliCommandDef[] = [
         name: "dry-run",
         type: "boolean",
         default: false,
-        description: "Read-only validation: contract, secrets, DNS, manifest (docker compose config -q) and a deployment plan — no mutations",
+        description: "Read-only validation: contract, secrets, DNS, manifest (docker compose config -q) and a deployment plan — no mutations. --json reports deployability and per-check status (passed | warning | not_checked)",
       },
     ],
     examples: [

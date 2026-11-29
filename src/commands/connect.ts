@@ -153,11 +153,12 @@ export async function handleConnect(options: ConnectOptions = {}): Promise<void>
         ? `${sharedPoolName(sharedProfile, scenario)}:${servicePort}`
         : `${runtimeId}-${scenario}-${serviceName}:${servicePort}`;
 
-    // v3: cors — сценарная карта boolean
-    const corsDev = serviceConfig.cors?.[scenario];
+    // cors — сценарная карта boolean | string[] | CorsConfig. Объект несёт
+    // явную policy (credentials и др.); connect не имеет права схлопывать её в true.
+    const corsValue = serviceConfig.cors?.[scenario];
     const isCorsEnabled =
-      corsDev !== false &&
-      (Boolean(corsDev) ||
+      corsValue !== false &&
+      (Boolean(corsValue) ||
         serviceName === "api" ||
         serviceName.startsWith("api") ||
         envDomains.some((d) => d.startsWith("api.")));
@@ -174,8 +175,10 @@ export async function handleConnect(options: ConnectOptions = {}): Promise<void>
           // Если www уже объявлен отдельным доменом, не генерируем второй
           // www-блок с redir: иначе Caddy падает на ambiguous site definition.
           noWww: envDomains.some((d) => normalizeDomain(d) === `www.${normDomain}`),
-          cors: isCorsEnabled ? true : false,
+          cors: isCorsEnabled ? (corsValue ?? true) : false,
           corsOrigins: allProjectDomains,
+          // issue #12: localhost доверяем только в development.
+          allowLocalhost: scenario === "development",
           // issue #30: метаданные маршрута. Владелец — connect для всех драйверов:
           // connect объявляет маршрут, deploy только запускает контейнер.
           meta: {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { generateCaddyfileSnippet } from "./generator.js";
+import { buildCorsOriginRegex, generateCaddyfileSnippet } from "./generator.js";
 
 describe("Caddyfile snippet generator", () => {
   it("generates standard proxy config with www redirect and security headers", () => {
@@ -106,5 +106,57 @@ describe("Caddyfile snippet generator", () => {
     expect(snippet).toContain("reverse_proxy api:3001 {");
     expect(snippet).toContain("header_down -Access-Control-Allow-Origin");
     expect(snippet).toContain("header_down -Access-Control-Allow-Credentials");
+  });
+
+  it("issue #12: production CORS не доверяет localhost по умолчанию", () => {
+    const snippet = generateCaddyfileSnippet({
+      domain: "api.example.com",
+      upstream: "api:3001",
+      cors: true,
+      corsOrigins: ["example.com"],
+    });
+    expect(snippet).not.toContain("localhost");
+    expect(snippet).not.toContain("127\\.0\\.0\\.1");
+  });
+
+  it("issue #12: development CORS разрешает localhost с портом", () => {
+    const snippet = generateCaddyfileSnippet({
+      domain: "api.localhost",
+      upstream: "api:3001",
+      cors: true,
+      corsOrigins: ["api.localhost"],
+      allowLocalhost: true,
+    });
+    expect(snippet).toContain("localhost(:\\d+)?");
+    expect(snippet).toContain("127\\.0\\.0\\.1(:\\d+)?");
+  });
+
+  it("issue #12: credentials выключаются явной policy", () => {
+    const snippet = generateCaddyfileSnippet({
+      domain: "api.example.com",
+      upstream: "api:3001",
+      cors: { origins: ["https://app.example.com"], credentials: false },
+      corsOrigins: ["example.com"],
+    });
+    expect(snippet).toContain("@cors_origin");
+    // header_down-* всегда удаляет заголовок upstream; ищем именно установку.
+    expect(snippet).not.toContain("header Access-Control-Allow-Credentials");
+    expect(snippet).not.toContain("header @cors_origin Access-Control-Allow-Credentials");
+  });
+
+  it("issue #12: credentials включаются явной policy", () => {
+    const snippet = generateCaddyfileSnippet({
+      domain: "api.example.com",
+      upstream: "api:3001",
+      cors: { origins: ["https://app.example.com"], credentials: true },
+      corsOrigins: ["example.com"],
+    });
+    expect(snippet).toContain('Access-Control-Allow-Credentials "true"');
+  });
+
+  it("issue #11: метасимволы regex в custom origins экранируются", () => {
+    const regex = buildCorsOriginRegex(["example.com"], ["evil(.*).com"]);
+    expect(regex).toContain("evil\\(\\.\\*\\)\\.com");
+    expect(regex).not.toContain("(.*)");
   });
 });

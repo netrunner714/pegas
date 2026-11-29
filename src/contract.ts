@@ -8,7 +8,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { PegasContract, ServiceContract, ScenarioMap } from "./types.js";
-import { classifySharedImage } from "./shared-infra.js";
+import { classifySharedImage, sharedPoolPort } from "./shared-infra.js";
 import {
   BACKUP_DEFAULT_PASSWORD_SECRET,
   BACKUP_MAX_KEEP,
@@ -47,6 +47,27 @@ const SCENARIO_FIELDS = [
  * `pegas-network`, по которому к нему ходят соседние проекты (issue #31).
  */
 const NETWORK_ALIAS_REGEX = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** DNS-метка hostname: 1..63 символа, буквы/цифры/дефис, без краевых дефисов. */
+const HOSTNAME_LABEL_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * Строгая грамматика hostname (issue #11): только DNS-метки, без wildcard,
+ * пробелов и управляющих символов. IDN проверяется в punycode-форме.
+ * Возвращает текст ошибки или null.
+ */
+export function validateHostnameGrammar(domain: string): string | null {
+  if (domain.length === 0 || domain.length > 253) return "длина hostname вне диапазона 1..253";
+  if (/[\u0000-\u0020\u007f]/.test(domain)) return "пробелы и управляющие символы запрещены";
+  if (domain.includes("*")) return "wildcard-домены не поддерживаются: нужен явный hostname";
+  const ascii = toAsciiDomain(domain);
+  const labels = ascii.split(".");
+  if (labels.length < 2) return "нужен hostname с точкой (example.com)";
+  for (const label of labels) {
+    if (!HOSTNAME_LABEL_REGEX.test(label)) return `некорректная DNS-метка "${label}"`;
+  }
+  return null;
+}
 
 export interface ContractValidationIssue {
   path: string;
@@ -345,6 +366,11 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
         for (const d of domains) {
           if (typeof d !== "string" || d.trim() !== normalizeDomain(d) || !d.includes(".")) {
             add(`${prefix} domains`, `Некорректный домен \"${d}\": только голый домен, без схемы/порта/пути.`);
+            continue;
+          }
+          const grammarError = validateHostnameGrammar(d);
+          if (grammarError) {
+            add(`${prefix} domains`, `Некорректный домен \"${d}\": ${grammarError}.`);
           }
         }
       }
@@ -411,6 +437,43 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
         }
       }
 
+      // cors: boolean | string[] | { origins, credentials, ... }. CORS отражает
+      // Origin только из явного allowlist: wildcard "*" запрещён (issue #12).
+      const corsValue = (svc.cors as ScenarioMap<unknown> | undefined)?.[sc];
+      if (corsValue !== undefined && corsValue !== null && typeof corsValue !== "boolean") {
+        const isObject = typeof corsValue === "object" && !Array.isArray(corsValue);
+        if (!isObject && !Array.isArray(corsValue)) {
+          add(`${prefix} cors`, "cors — boolean, массив origins или объект { origins, methods, headers, credentials, maxAge, exposeHeaders }.");
+        } else {
+          const origins = Array.isArray(corsValue)
+            ? corsValue
+            : (corsValue as { origins?: unknown }).origins;
+          const originsPath = `${prefix} cors${Array.isArray(corsValue) ? "" : ".origins"}`;
+          if (origins !== undefined) {
+            if (!Array.isArray(origins) || origins.some((origin) => typeof origin !== "string" || origin.trim() === "")) {
+              add(originsPath, "origins — массив непустых строк-доменов.");
+            } else if (origins.some((origin) => String(origin).includes("*"))) {
+              add(originsPath, 'wildcard "*" в origins запрещён: CORS отражает Origin только из явного allowlist.');
+            }
+          }
+          if (isObject) {
+            const corsConfig = corsValue as Record<string, unknown>;
+            if (corsConfig.credentials !== undefined && typeof corsConfig.credentials !== "boolean") {
+              add(`${prefix} cors.credentials`, "credentials — boolean: true включает Access-Control-Allow-Credentials для явно разрешённых origins.");
+            }
+            for (const listKey of ["methods", "headers", "exposeHeaders"] as const) {
+              const list = corsConfig[listKey];
+              if (list !== undefined && (!Array.isArray(list) || list.some((item) => typeof item !== "string" || item.trim() === ""))) {
+                add(`${prefix} cors.${listKey}`, `${listKey} — массив непустых строк.`);
+              }
+            }
+            if (corsConfig.maxAge !== undefined && (typeof corsConfig.maxAge !== "number" || corsConfig.maxAge < 0)) {
+              add(`${prefix} cors.maxAge`, "maxAge — неотрицательное число секунд.");
+            }
+          }
+        }
+      }
+
       // docker-сервису нужен image или build; host-сервису — ни image, ни build в этом сценарии
       if (isDocker) {
         const image = (svc.image as ScenarioMap<string> | undefined)?.[sc];
@@ -463,8 +526,20 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
         } else if (!classifySharedImage(image)) {
           add(`${prefix} image`, `Образ "${image}" не является поддерживаемой разделяемой инфраструктурой. Поддерживаются postgres, pgvector, timescaledb, postgis, redis, valkey; для прочего используйте scope: "isolated".`);
         }
-        if (typeof (svc.port as ScenarioMap<number> | undefined)?.[sc] !== "number") {
+        const sharedPort = (svc.port as ScenarioMap<number> | undefined)?.[sc];
+        if (typeof sharedPort !== "number") {
           add(`${prefix} port`, 'scope: "shared" требует port: по нему формируется адрес пула в сети pegas-network.');
+        } else {
+          const profile = image ? classifySharedImage(image) : null;
+          if (profile) {
+            const expectedPort = sharedPoolPort(profile.kind);
+            if (sharedPort !== expectedPort) {
+              add(
+                `${prefix} port`,
+                `scope: "shared" не настраивает порт внутри пула: ${profile.kind} слушает ${expectedPort}. Укажите port: ${expectedPort} (получено ${sharedPort}).`
+              );
+            }
+          }
         }
 
         if (shared === undefined || shared === null) {

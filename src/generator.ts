@@ -1,7 +1,20 @@
 import { RouteSnippetOptions } from "./types.js";
 import { serializeRouteMeta } from "./route-meta.js";
 
-export function buildCorsOriginRegex(domains: string[] = [], customOrigins?: string[]): string {
+function escapeRegexLiteral(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export interface CorsOriginPolicy {
+  /** Разрешать localhost/127.0.0.1: только development-сценарий (issue #12). */
+  allowLocalhost?: boolean;
+}
+
+export function buildCorsOriginRegex(
+  domains: string[] = [],
+  customOrigins?: string[],
+  policy: CorsOriginPolicy = {}
+): string {
   const parts: string[] = [];
   const seen = new Set<string>();
 
@@ -9,18 +22,21 @@ export function buildCorsOriginRegex(domains: string[] = [], customOrigins?: str
     const clean = d.replace(/^https?:\/\//, "").replace(/\/.*$/, "").toLowerCase();
     if (clean && !seen.has(clean)) {
       seen.add(clean);
-      parts.push(clean.replace(/\./g, "\\."));
+      parts.push(escapeRegexLiteral(clean));
     }
   }
 
-  // Always allow localhost and 127.0.0.1
-  if (!seen.has("localhost")) {
-    seen.add("localhost");
-    parts.push("localhost(:\\d+)?");
-  }
-  if (!seen.has("127.0.0.1")) {
-    seen.add("127.0.0.1");
-    parts.push("127\\.0\\.0\\.1(:\\d+)?");
+  // localhost/127.0.0.1 — только для development (issue #12): production
+  // не должен доверять локальным origin, они не входят в объявленные домены.
+  if (policy.allowLocalhost) {
+    if (!seen.has("localhost")) {
+      seen.add("localhost");
+      parts.push("localhost(:\\d+)?");
+    }
+    if (!seen.has("127.0.0.1")) {
+      seen.add("127.0.0.1");
+      parts.push("127\\.0\\.0\\.1(:\\d+)?");
+    }
   }
 
   if (customOrigins && customOrigins.length > 0) {
@@ -28,7 +44,7 @@ export function buildCorsOriginRegex(domains: string[] = [], customOrigins?: str
       const clean = o.replace(/^https?:\/\//, "").replace(/\/.*$/, "").toLowerCase();
       if (clean && !seen.has(clean)) {
         seen.add(clean);
-        parts.push(clean.replace(/\./g, "\\."));
+        parts.push(escapeRegexLiteral(clean));
       }
     }
   }
@@ -72,6 +88,7 @@ export function generateCaddyfileSnippet(options: RouteSnippetOptions): string {
     routes,
     cors,
     corsOrigins,
+    allowLocalhost = false,
     meta,
   } = options;
 
@@ -122,7 +139,7 @@ export function generateCaddyfileSnippet(options: RouteSnippetOptions): string {
       "grpc-status-details-bin",
     ];
 
-    const regexPattern = buildCorsOriginRegex(origins, customOrigins);
+    const regexPattern = buildCorsOriginRegex(origins, customOrigins, { allowLocalhost });
 
     lines.push(`    encode gzip zstd`);
     lines.push(``);

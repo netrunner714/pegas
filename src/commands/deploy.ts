@@ -352,10 +352,16 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
     if (err.code !== "ENOENT") {}
   }
 
+  // issue #22: dry-run публикует матрицу проверок, а не одно слово valid.
+  // DNS-статус считается до плана: предупреждения нестрогой проверки видны в JSON.
+  let dnsWarnings: string[] = [];
+  let dnsStatus: "passed" | "warning" | "not_checked" = "not_checked";
   if (!skipDnsCheck && requestedDomains.length > 0) {
     const dnsResult = await validateDomains(requestedDomains, {
       skipDnsCheck, strictDns, serverIp: options.serverIp, json: isJson, noExit: options.noExit,
     });
+    dnsWarnings = dnsResult.warnings;
+    dnsStatus = dnsWarnings.length > 0 ? "warning" : "passed";
     if (!dnsResult.valid && strictDns) {
       if (isJson) console.log(JSON.stringify({ error: "Strict DNS validation failed", warnings: dnsResult.warnings, serverIp: dnsResult.serverIp }));
       if (!options.noExit) process.exit(1);
@@ -411,9 +417,25 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
     for (const [svcName, svcDef] of Object.entries<any>((generated.manifest as any).services ?? {})) {
       if (svcDef?.container_name) containerNames[svcName] = svcDef.container_name;
     }
+    // issue #22: status "valid" — структурная валидность плана, не гарантия
+    // успешного запуска. deployability отделяет проверенное от непроверенного.
+    const checks = {
+      contract: "passed",
+      secrets: "passed",
+      domainConflicts: "passed",
+      dns: dnsStatus,
+      composeConfig: "passed",
+      imageAvailability: "not_checked",
+      build: "not_checked",
+      hostPortConflicts: "not_checked",
+      runtimeReadiness: "not_checked",
+    } as const;
     if (isJson) {
       console.log(JSON.stringify({
         status: "valid",
+        deployability: "not_fully_verified",
+        checks,
+        warnings: dnsWarnings,
         env,
         project: projectName,
         composeProject,
@@ -433,6 +455,9 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
       console.log(`   Домены: ${requestedDomains.join(", ")}`);
       console.log(`   Секреты (имена, не значения): ${Object.values(contract.services ?? {}).flatMap((s: any) => s.secrets ?? []).join(", ") || "—"}`);
       console.log(`\nℹ️  Ничего не изменено: контейнеры не созданы, маршруты не записаны.`);
+      console.log(`   Статус: план структурно валиден; готовность к запуску не подтверждена.`);
+      console.log(`   Проверено: контракт, секреты, конфликты доменов, compose config, DNS (${dnsStatus}).`);
+      console.log("   Не проверялось: доступность образов, сборка, конфликты host-портов, readiness.");
     }
     return;
   }
