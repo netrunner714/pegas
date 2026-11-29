@@ -5,6 +5,12 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [4.3.10] — 2026-11-29
+
+### Added
+
+- **Явный протокол service discovery (issue #16).** Поле `services.<name>.protocol` (схема `[a-z][a-z0-9+.-]*`) задаёт scheme для `pegas://` и Runtime SDK: `http`, `https`, `grpc`, `postgresql`, `mysql`, `mongodb`, `amqp` и custom-схемы. Без объявления сохраняется прежний вывод по образу (redis/postgresql/http); для бинарных образов (mysql, mongo, rabbitmq, nats, memcached, cassandra, kafka) `pegas check` предупреждает, что адрес станет `http://`, — протокол больше не маскируется молча. `egress`-сервис допускает только `http`.
+
 ## [4.3.9] — 2026-11-29
 
 ### Fixed

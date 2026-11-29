@@ -58,6 +58,27 @@ function collectDevelopmentDomains(contract: PegasContract | undefined): string[
   return out;
 }
 
+
+/** Образы с бинарным протоколом: без protocol pegas молча выдаст http:// (issue #16). */
+const BINARY_PROTOCOL_IMAGE = /^(mysql|mariadb|mongo|mongodb|rabbitmq|nats|memcached|cassandra|kafka|zookeeper)/i;
+
+function auditProtocols(contract: PegasContract): string[] {
+  const out: string[] = [];
+  for (const [name, svc] of Object.entries(contract.services ?? {})) {
+    for (const scenario of contract.scenarios ?? []) {
+      const image = svc.image?.[scenario];
+      if (!image || svc.protocol?.[scenario]) continue;
+      const base = image.split("@")[0].replace(/:[^/]*$/, "").split("/").pop() ?? "";
+      if (!BINARY_PROTOCOL_IMAGE.test(base)) continue;
+      const field = contract.scenarios.length > 1 ? `services.${name}.${scenario}.protocol` : `services.${name}.protocol`;
+      out.push(
+        `${field}: образ ${image} использует не-HTTP протокол; без protocol адрес pegas://${name} будет http://. Укажите схему (mysql, mongodb, amqp...).`
+      );
+    }
+  }
+  return out;
+}
+
 export async function auditRepository(
   cwd = process.cwd(),
   options?: { envFile?: string; ci?: boolean }
@@ -80,6 +101,7 @@ export async function auditRepository(
       const parsed = JSON.parse(raw);
       contract = parsed;
       contractIssues = validatePegasContract(parsed);
+      warnings.push(...auditProtocols(parsed));
       for (const issue of contractIssues) {
         errors.push(`Контракт, "${issue.path}": ${issue.message}`);
       }

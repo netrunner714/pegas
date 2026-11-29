@@ -37,7 +37,7 @@ const SHARED_TENANT_NAME_REGEX = /^[a-z_][a-z0-9_]*$/;
 
 /** Сценарные поля сервиса: каждое обязано быть картой по scenarios. */
 const SCENARIO_FIELDS = [
-  "runtime", "image", "build", "command", "port", "ports", "domains",
+  "runtime", "image", "build", "command", "port", "ports", "domains", "protocol",
   "publicHost", "volumes", "dependsOn", "healthcheck", "cors",
   "scope", "shared", "networkAliases", "backup",
 ] as const;
@@ -503,6 +503,16 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
               add(`${prefix} cors.maxAge`, "maxAge — неотрицательное число секунд.");
             }
           }
+        }
+      }
+
+      // protocol: явная схема endpoint-а для service discovery (issue #16).
+      const protocol = (svc.protocol as ScenarioMap<unknown> | undefined)?.[sc];
+      if (protocol !== undefined) {
+        if (typeof protocol !== "string" || !/^[a-z][a-z0-9+.-]*$/.test(protocol)) {
+          add(`${prefix} protocol`, "protocol — схема URL [a-z][a-z0-9+.-]* (http, https, grpc, postgresql, mysql...).");
+        } else if (svc.egress && protocol !== "http") {
+          add(`${prefix} protocol`, 'egress-сервис — HTTP-прокси: единственное допустимое значение — "http".');
         }
       }
 

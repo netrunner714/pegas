@@ -266,6 +266,26 @@ describe("v3: разворачивание pegas:// в манифесте", () =
     expect((m2.services as any)["web-next"].environment.API_INTERNAL_URL).toBe("http://prj123-development-api:4000");
   });
 
+
+  it("issue #16: protocol из контракта задаёт схему pegas:// и PEGAS_CONTEXT", () => {
+    const c = contract() as any;
+    c.services.db = {
+      runtime: { development: { driver: "docker" }, stage: { driver: "docker" }, production: { driver: "docker" } },
+      image: { development: "mysql:8", stage: "mysql:8", production: "mysql:8" },
+      port: { development: 3306, stage: 3306, production: 3306 },
+      protocol: { development: "mysql", stage: "mysql", production: "mysql" },
+    };
+    c.services.api.env = {
+      DB_URL: { development: "pegas://db", stage: "pegas://db", production: "pegas://db" },
+    };
+    const { manifest } = createRuntimeCompose(c, { projectRoot, projectId: "myapp", environment: "development" });
+    const api = manifest.services.api as any;
+    expect(api.environment.DB_URL).toBe("mysql://myapp-development-db:3306");
+    const context = JSON.parse(api.environment.PEGAS_CONTEXT);
+    expect(context.services.db.scheme).toBe("mysql");
+    expect(context.services.db.internalUrl).toBe("mysql://myapp-development-db:3306");
+  });
+
   it("pegas:// на несуществующий сервис — ошибка с путём", () => {
     const bad = JSON.parse(JSON.stringify(discContract));
     bad.services.api.env.REDIS_QUEUE_URL = { development: "pegas://ghost", production: "pegas://ghost" };

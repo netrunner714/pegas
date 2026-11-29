@@ -171,6 +171,8 @@ export interface ServiceContract {
   egress?: ServiceEgress;
   /** Несекретные значения конфигурации (Zero Scalars: карта сценариев на каждый ключ). */
   env?: Record<string, ScenarioMap<string>>;
+  /** Схема endpoint-а для service discovery (http, https, grpc, postgresql, mysql...). */
+  protocol?: ScenarioMap<string>;
   /** CORS-сервисов; false/undefined — без заголовков. Объект включает явную policy (origins, credentials, methods). */
   cors?: ScenarioMap<boolean | string[] | import("./types.js").CorsConfig>;
   /**

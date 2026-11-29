@@ -39,6 +39,7 @@
 | `port` | map | Логический TCP-порт; обязателен при `domains`. Основа алиаса и `PEGAS_CONTEXT` |
 | `ports` | map | Проброс на хост (compose-синтаксис); `[]` вне development — норма (закрытый сервис) |
 | `publicHost` | map | **DNS-имя** (строка, не объект!) для публичного TCP-сервиса; Caddy его не маршрутизирует, TLS — ответственность сервиса |
+| `protocol` | map | Схема endpoint-а для service discovery: `http`, `https`, `grpc`, `postgresql`, `mysql`, `mongodb`, `amqp`… Формат `[a-z][a-z0-9+.-]*`. Без объявления схема выводится по образу (redis/postgresql/http); для бинарных образов `pegas check` предупреждает |
 | `domains` | map | HTTP-домены шлюза; строго для HTTP-сервисов. Не-HTTP наружу — `ports` + `publicHost` |
 | `cors` | map | CORS-заголовки: `true` (все домены проекта) или объект `{ origins, methods, credentials }` |
 | `env` | map | **Несекретные** значения конфигурации: на каждый ключ — карта сценариев. Значение `pegas://<имя-сервиса>` разворачивается во внутренний адрес при деплое |

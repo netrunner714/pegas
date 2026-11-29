@@ -185,8 +185,9 @@ const key = secret("DATABASE_URL");      // секрет с понятной о�
 ### Service discovery: `pegas://`
 
 В env-контракте значение `"pegas://<имя-сервиса>"` разворачивается при генерации манифеста
-во внутренний адрес сети (`<scheme>://<project>-<scenario>-<service>:<port>`; scheme по образу
-целевого image: redis/postgresql/http). Для статических образов без импорта SDK.
+во внутренний адрес сети (`<scheme>://<project>-<scenario>-<service>:<port>`). Схема берётся из
+`services.<name>.protocol`; без объявления — по образу целевого image (redis/postgresql/http),
+а для бинарных образов без protocol `pegas check` предупреждает. Для статических образов без импорта SDK.
 
 ### Egress-сервис: HTTP-прокси с VLESS/Reality-выходом
 

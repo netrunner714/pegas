@@ -612,3 +612,36 @@ describe("v3 валидатор: gateway settings машинного уровн�
     expect(validatePegasContract(ok)).toEqual([]);
   });
 });
+
+describe("v3 валидатор: protocol service discovery (issue #16)", () => {
+  it("известные и custom-схемы принимаются", () => {
+    for (const protocol of ["http", "https", "grpc", "postgresql", "mysql", "mongodb", "amqp", "custom+v1"]) {
+      const c = validContract();
+      (c.services.redis as any).protocol = { development: protocol, stage: protocol, production: protocol };
+      expect(validatePegasContract(c)).toEqual([]);
+    }
+  });
+
+  it("невалидные схемы отклоняются с путём до поля", () => {
+    for (const protocol of ["HTTP", "1http", "postgres://", "", "gr pc"]) {
+      const c = validContract();
+      (c.services.redis as any).protocol = { development: protocol, stage: protocol, production: protocol };
+      const issues = validatePegasContract(c);
+      expect(issues.some((i) => i.path.includes("protocol"))).toBe(true);
+    }
+  });
+
+  it("egress-сервис допускает только protocol: http", () => {
+    const c = validContract();
+    (c.services as any).egress = {
+      runtime: { development: { driver: "docker" }, stage: { driver: "docker" }, production: { driver: "docker" } },
+      image: { development: "ghcr.io/xtls/xray-core:26.11.9", stage: "ghcr.io/xtls/xray-core:26.11.9", production: "ghcr.io/xtls/xray-core:26.11.9" },
+      port: { development: 10809, stage: 10809, production: 10809 },
+      secrets: ["EGRESS_VLESS_URL"],
+      egress: { secret: "EGRESS_VLESS_URL" },
+      protocol: { development: "tcp", stage: "tcp", production: "tcp" },
+    };
+    const issues = validatePegasContract(c);
+    expect(issues.some((i) => i.path.includes("protocol") && i.message.includes("egress-сервис"))).toBe(true);
+  });
+});

@@ -511,3 +511,33 @@ describe("check: доктрина — ветвления по среде в ко
     }
   });
 });
+describe("check: protocol для бинарных образов (issue #16)", () => {
+  async function auditWithDb(protocol?: string) {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "pegas-chk-proto-"));
+    const c = JSON.parse(JSON.stringify(validContract));
+    c.services.db = {
+      runtime: { development: { driver: "docker" } },
+      image: { development: "mysql:8" },
+      port: { development: 3306 },
+      ...(protocol ? { protocol: { development: protocol } } : {}),
+    };
+    await fs.writeFile(path.join(tmp, "pegas.json"), JSON.stringify(c, null, 2));
+    await fs.writeFile(path.join(tmp, ".gitignore"), ".env\n.pegas\n");
+    await fs.writeFile(path.join(tmp, ".env"), "DB_URL=postgres://x\nAPP_KEY=secret123\n");
+    await fs.writeFile(path.join(tmp, ".env.example"), "DB_URL=\nAPP_KEY=\n");
+    const result = await auditRepository(tmp);
+    await fs.rm(tmp, { recursive: true, force: true });
+    return result;
+  }
+
+  it("бинарный образ без protocol — предупреждение, не ошибка", async () => {
+    const result = await auditWithDb();
+    expect(result.hasErrors).toBe(false);
+    expect(result.warnings.some((w) => w.includes("services.db.protocol") && w.includes("mysql"))).toBe(true);
+  });
+
+  it("protocol объявлен — предупреждения нет", async () => {
+    const result = await auditWithDb("mysql");
+    expect(result.warnings.some((w) => w.includes("services.db.protocol"))).toBe(false);
+  });
+});

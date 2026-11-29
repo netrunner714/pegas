@@ -92,10 +92,14 @@ export { getDockerServices } from "./contract.js";
  * postgres → postgresql://, остальное — http://.
  */
 function schemeForService(
-  service: { egress?: unknown } | undefined,
+  service: { egress?: unknown; protocol?: ScenarioMap<string> } | undefined,
+  scenario: string,
   image: string | undefined
 ): string {
   if (service?.egress) return "http";
+  // issue #16: объявленный protocol важнее эвристики по имени образа.
+  const declared = service?.protocol?.[scenario];
+  if (typeof declared === "string" && declared.length > 0) return declared;
   return schemeForImage(image);
 }
 
@@ -134,7 +138,7 @@ export function resolveInternalUrl(
     throw new Error(errorPath + ": pegas://" + serviceName + ' — у сервиса нет port в сценарии "' + scenario + '" (internalUrl требует логический порт).');
   }
   const image = svc.image?.[scenario];
-  const scheme = schemeForService(svc, image);
+  const scheme = schemeForService(svc, scenario, image);
   // issue #29: shared-сервис живёт в общем пуле вне compose-проекта:
   // адрес — сетевой алиас пула, а не алиас сервиса проекта.
   if (svc.scope?.[scenario] === "shared") {
@@ -193,7 +197,7 @@ export function buildSdkContext(
     const driver = svc.runtime?.[scenario]?.driver ?? "docker";
     const port = svc.port?.[scenario];
     const image = svc.image?.[scenario];
-    const scheme = schemeForService(svc, image);
+    const scheme = schemeForService(svc, scenario, image);
     const sharedProfile = svc.scope?.[scenario] === "shared" ? classifySharedImage(image) : null;
     const alias = sharedProfile
       ? sharedPoolName(sharedProfile, scenario)
