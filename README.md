@@ -180,6 +180,8 @@ const key = secret("DATABASE_URL");      // секрет с понятной о�
 Контекст инжектится в каждый контейнер переменной `PEGAS_CONTEXT`; у host-сервисов его заменяет файл `.pegas/context.json`, а при нескольких host-сервисах нужный выбирается переменной `PEGAS_SERVICE` (`.pegas/context.<service>.json`). Код не парсит
 `process.env` и не ветвится по средам: сценарий выбирает запуск, код читает готовые значения.
 
+`currentService().rootDomain` вычисляется по встроенному Public Suffix List: для `app.example.co.uk` это `.example.co.uk`, для localhost, IP и reserved-зон — host-only. Экзотическую зону можно задать явно через `PEGAS_COOKIE_DOMAIN`.
+
 ### Service discovery: `pegas://`
 
 В env-контракте значение `"pegas://<имя-сервиса>"` разворачивается при генерации манифеста

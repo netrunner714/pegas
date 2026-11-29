@@ -186,3 +186,22 @@ it("issue #15: неизвестный PEGAS_SERVICE — понятная оши�
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+it("issue #17: rootDomain учитывает PSL и явный PEGAS_COOKIE_DOMAIN", async () => {
+  const { _resetForTests } = await import("./runtime-sdk.js");
+  process.env.PEGAS_CONTEXT = JSON.stringify({
+    ...ctx,
+    service: "web",
+    services: { ...ctx.services, web: { ...ctx.services.web, domains: ["app.example.co.uk"], url: "https://app.example.co.uk" } },
+  });
+  _resetForTests();
+  try {
+    const { currentService } = await import("./runtime-sdk.js");
+    expect(currentService().rootDomain).toBe(".example.co.uk");
+    process.env.PEGAS_COOKIE_DOMAIN = ".custom.example";
+    expect(currentService().rootDomain).toBe(".custom.example");
+  } finally {
+    delete process.env.PEGAS_COOKIE_DOMAIN;
+    _resetForTests();
+  }
+});

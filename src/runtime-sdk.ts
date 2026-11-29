@@ -13,6 +13,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { cookieRootDomainOf } from "./public-suffix.js";
 
 /** Контекст одного сервиса сценария (см. buildSdkContext в runtime-compose). */
 export interface SdkServiceInfo {
@@ -163,28 +164,27 @@ export function currentService(): CurrentService {
       'Сервис "' + ctx.service + '" отсутствует в PEGAS_CONTEXT.services — контракт изменён после генерации манифеста?'
     );
   }
+  const explicitCookieDomain = process.env.PEGAS_COOKIE_DOMAIN?.trim();
   return {
     name: ctx.service,
     scenario: ctx.scenario,
     port: info.port,
     domains: info.domains ?? [],
     url: info.url,
-    rootDomain: rootDomainOf(info.domains?.[0] ?? "localhost"),
+    // issue #17: встроенный PSL не покрывает экзотические зоны; явный домен
+    // всегда приоритетнее автоматического вычисления.
+    rootDomain: explicitCookieDomain || rootDomainOf(info.domains?.[0] ?? "localhost"),
   };
 }
 
 /**
- * Корень домена для cookie: ".example.com" от "app.example.com",
- * "localhost" от "app.localhost". Публичные суффиксы из двух частей
- * (example.com) считаются корнем; трёхчастные (app.example.co.uk) —
- * упрощённо отрезают последнюю метку тройного уровня.
+ * Корень домена для cookie с учётом встроенного PSL (issue #17):
+ * ".example.co.uk" от "app.example.co.uk", "example.com" от "app.example.com",
+ * "localhost" и зарезервированные зоны — host-only. Экзотические зоны можно
+ * переопределить через PEGAS_COOKIE_DOMAIN.
  */
 export function rootDomainOf(domain: string): string {
-  const host = domain.replace(/^https?:\/\//, "").split(":")[0];
-  if (host === "localhost" || host.endsWith(".localhost")) return "localhost";
-  const parts = host.split(".");
-  if (parts.length <= 2) return host;
-  return "." + parts.slice(-2).join(".");
+  return cookieRootDomainOf(domain);
 }
 
 /** Опциональный секрет: string | undefined без ошибки — для секретов, осознанно

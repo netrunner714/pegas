@@ -5,6 +5,12 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [4.3.9] — 2026-11-29
+
+### Fixed
+
+- **Cookie root domain по Public Suffix List (issue #17).** `currentService().rootDomain` больше не отрезает две последние метки вслепую: встроенный набор многоуровневых ICANN- и private-суффиксов даёт `.example.co.uk` для `app.example.co.uk` и `.user.github.io` для `api.user.github.io`. localhost сохраняет общую cookie-зону, IP и reserved-зоны — host-only, публичный суффикс без registrable даёт ошибку с подсказкой. Экзотическую зону можно задать явно через `PEGAS_COOKIE_DOMAIN`.
+
 ## [4.3.8] — 2026-11-29
 
 ### Fixed
