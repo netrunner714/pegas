@@ -226,7 +226,7 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
     add("services", "Контракт без сервисов бессмыслен: минимум один сервис.");
   }
 
-  const knownServiceKeys = new Set([...SCENARIO_FIELDS, "env", "secrets"]);
+  const knownServiceKeys = new Set([...SCENARIO_FIELDS, "egress", "env", "secrets"]);
   const conditions = new Set(["service_started", "service_healthy"]);
   // Алиасы живут в общей сети, поэтому имя обязано быть уникальным в сценарии.
   const usedNetworkAliases = new Map<string, string>();
@@ -499,6 +499,40 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
         }
       } else if (shared !== undefined && shared !== null) {
         add(`${prefix} shared`, `shared без scope: "shared" в этом сценарии — уберите поле или объявите scope: "shared".`);
+      }
+
+      // egress: HTTP-прокси с VLESS/Reality-выходом. Порт наружу не публикуется,
+      // секрет обязан быть объявлен у сервиса, а образ — готовый (без build).
+      const egress = (svc as { egress?: unknown }).egress;
+      if (egress !== undefined) {
+        if (typeof egress !== "object" || egress === null || Array.isArray(egress)) {
+          add(`${prefix} egress`, "egress — объект { secret }.");
+        } else {
+          const e = egress as Record<string, unknown>;
+          for (const key of Object.keys(e)) {
+            if (key !== "secret") add(`${prefix} egress.${key}`, "Неизвестное поле egress (допустим только secret).");
+          }
+          const secret = typeof e.secret === "string" ? e.secret.trim() : "";
+          if (!/^[A-Z0-9_]+$/.test(secret)) {
+            add(`${prefix} egress.secret`, "secret — имя ключа из .env [A-Z0-9_]+.");
+          } else if (!Array.isArray(svc.secrets) || !svc.secrets.includes(secret)) {
+            add(`${prefix} egress.secret`, `Секрет "${secret}" обязан быть в services.${name}.secrets.`);
+          }
+          const image = (svc.image as ScenarioMap<string> | undefined)?.[sc];
+          const build = (svc.build as ScenarioMap<unknown> | undefined)?.[sc];
+          const egressPort = (svc.port as ScenarioMap<number> | undefined)?.[sc];
+          const egressPorts = (svc.ports as ScenarioMap<string[]> | undefined)?.[sc];
+          if (!isDocker) add(`${prefix} egress`, 'egress доступен только docker-сервису.');
+          if (build) add(`${prefix} egress`, "egress несовместим с build: нужен готовый образ Xray.");
+          if (!image) add(`${prefix} egress`, "egress требует image с Xray.");
+          if (Array.isArray(egressPorts) && egressPorts.length > 0) {
+            add(`${prefix} egress`, "egress не публикует порты наружу: ports должен быть пустым.");
+          }
+          if (typeof egressPort !== "number") {
+            add(`${prefix} egress`, "egress требует port для внутреннего HTTP-прокси.");
+          }
+          if (scope === "shared") add(`${prefix} egress`, 'egress несовместим со scope: "shared".');
+        }
       }
 
       // backup: автобэкап PostgreSQL-сервиса. Политика в контракте,

@@ -124,6 +124,15 @@ export type ScenarioDependencies = Record<string, ServiceDependency>;
  * Сервис v3. Все сценарные поля — строгие карты по scenarios (Zero Scalars):
  * отсутствие ключа или лишний ключ — ошибка валидации, не дефолт.
  */
+/**
+ * Опциональный egress-сервис: HTTP-прокси с VLESS/Reality-выходом.
+ * Pegas генерирует Xray-конфиг из секрета и не публикует порт наружу.
+ */
+export interface ServiceEgress {
+  /** Имя секрета из .env с полной VLESS-ссылкой до выходного узла. */
+  secret: string;
+}
+
 export interface ServiceContract {
   /** Драйвер запуска по сценариям. Единственное поле рантайма; "up"-поля нет. */
   runtime: ScenarioMap<ServiceRuntime>;
@@ -158,6 +167,8 @@ export interface ServiceContract {
    * scoped-алиасу `<runtimeId>-<scenario>-<service>`.
    */
   networkAliases?: ScenarioMap<string[]>;
+  /** Egress-прокси: HTTP-прокси до выходного VLESS/Reality-узла. */
+  egress?: ServiceEgress;
   /** Несекретные значения конфигурации (Zero Scalars: карта сценариев на каждый ключ). */
   env?: Record<string, ScenarioMap<string>>;
   /** CORS-сервисов; false/undefined — без заголовков. */

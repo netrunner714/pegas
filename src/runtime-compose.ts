@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { PegasContract, ScenarioMap, ServiceBackup, ServiceDriver } from "./types.js";
+import { buildEgressConfig } from "./egress.js";
 import { validatePegasContract, getEnvironmentDomains, getProjectRuntimeId } from "./contract.js";
 import { composeProjectName, containerName, projectNetworkName, runtimeVolumeName } from "./naming.js";
 import { classifySharedImage, sharedPoolName } from "./shared-infra.js";
@@ -84,6 +85,14 @@ export { getDockerServices } from "./contract.js";
  * Схема URL по образу docker-образа (как в v2 internalUrl): redis → redis://,
  * postgres → postgresql://, остальное — http://.
  */
+function schemeForService(
+  service: { egress?: unknown } | undefined,
+  image: string | undefined
+): string {
+  if (service?.egress) return "http";
+  return schemeForImage(image);
+}
+
 function schemeForImage(image: string | undefined): string {
   const img = (image || "").toLowerCase();
   if (img.includes("redis")) return "redis";
@@ -119,7 +128,7 @@ export function resolveInternalUrl(
     throw new Error(errorPath + ": pegas://" + serviceName + ' — у сервиса нет port в сценарии "' + scenario + '" (internalUrl требует логический порт).');
   }
   const image = svc.image?.[scenario];
-  const scheme = schemeForImage(image);
+  const scheme = schemeForService(svc, image);
   // issue #29: shared-сервис живёт в общем пуле вне compose-проекта:
   // адрес — сетевой алиас пула, а не алиас сервиса проекта.
   if (svc.scope?.[scenario] === "shared") {
@@ -178,7 +187,7 @@ export function buildSdkContext(
     const driver = svc.runtime?.[scenario]?.driver ?? "docker";
     const port = svc.port?.[scenario];
     const image = svc.image?.[scenario];
-    const scheme = schemeForImage(image);
+    const scheme = schemeForService(svc, image);
     const sharedProfile = svc.scope?.[scenario] === "shared" ? classifySharedImage(image) : null;
     const alias = sharedProfile
       ? sharedPoolName(sharedProfile, scenario)
@@ -246,6 +255,7 @@ export function createRuntimeCompose(
   const services: Record<string, unknown> = {};
   const namedVolumes = new Set<string>();
   const serviceHashes: Record<string, string> = {};
+  const egressConfigs: Record<string, unknown> = {};
 
   for (const [serviceName, service] of Object.entries(contract.services)) {
     // Фильтр по драйверу: host-сервисы pegas не поднимает (столп 3)
@@ -263,6 +273,20 @@ export function createRuntimeCompose(
     const healthcheck = at(service.healthcheck, scenario);
     const dependsOn = at(service.dependsOn, scenario);
 
+    let egressConfig: Record<string, unknown> | null = null;
+    if (service.egress) {
+      const vlessUrl = options.secretValues?.[service.egress.secret];
+      if (vlessUrl === undefined || vlessUrl === "") {
+        throw new Error(
+          `services.${serviceName}.egress: секрет ${service.egress.secret} не найден в .env.`
+        );
+      }
+      if (port === undefined) {
+        throw new Error(`services.${serviceName}.egress: нужен port для HTTP-прокси.`);
+      }
+      egressConfig = buildEgressConfig(vlessUrl, port) as unknown as Record<string, unknown>;
+    }
+
     // Хэш эффективной конфигурации сервиса для манифеста.
     // backup исключён: включение бэкапа не должно менять label/hash самой БД
     // и пересоздавать её контейнер — политика живёт в отдельном сайдкаре.
@@ -278,6 +302,7 @@ export function createRuntimeCompose(
       healthcheck,
       dependsOn,
       networkAliases: at(service.networkAliases as ScenarioMap<string[]> | undefined, scenario) ?? [],
+      egress: egressConfig ? stableValue(egressConfig) : null,
     });
     serviceHashes[serviceName] = serviceHash;
 
@@ -335,6 +360,14 @@ export function createRuntimeCompose(
     }
 
     if (command) generated.command = command;
+
+    if (egressConfig) {
+      const configName = serviceName + "-egress";
+      egressConfigs[configName] = { content: JSON.stringify(egressConfig) };
+      generated.configs = [
+        { source: configName, target: "/usr/local/etc/xray/config.json", mode: 0o444 },
+      ];
+    }
 
     // env: посервисная карта, развёрнутая по текущему сценарию.
     // Значения вида "pegas://<имя-сервиса>" — service discovery: pegas подставляет
@@ -394,6 +427,15 @@ export function createRuntimeCompose(
         ...((healthcheck as any).timeout ? { timeout: (healthcheck as any).timeout } : {}),
         ...((healthcheck as any).retries ? { retries: (healthcheck as any).retries } : {}),
         ...((healthcheck as any).startPeriod ? { start_period: (healthcheck as any).startPeriod } : {}),
+      };
+    }
+
+    if (egressConfig && !(healthcheck && typeof healthcheck === "object")) {
+      generated.healthcheck = {
+        test: ["CMD", "/usr/local/bin/xray", "version"],
+        interval: "30s",
+        timeout: "5s",
+        retries: 3,
       };
     }
 
@@ -531,6 +573,7 @@ export function createRuntimeCompose(
           ),
         }
       : {}),
+    ...(Object.keys(egressConfigs).length > 0 ? { configs: egressConfigs } : {}),
   };
 
   return {

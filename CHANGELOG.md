@@ -5,6 +5,14 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [4.3.0] — 2026-11-29
+
+### Added
+
+- **Egress-сервис в контракте.** Поле `services.<name>.egress = { secret }` превращает обычный docker-сервис в HTTP-прокси с VLESS/Reality-выходом. Pegas генерирует Xray-конфиг из секрета (полная `vless://`-ссылка в `.env`), передаёт его через compose-`configs`, не публикует порт наружу и выставляет healthcheck процесса. Другие сервисы получают адрес через `pegas://<имя-egress>` — всегда `http://`.
+- Валидация контракта требует для egress готовый образ Xray, `port`, объявленный секрет в `services.<name>.secrets` и запрещает `build`, `ports` и `scope: "shared"`.
+- Генератор поддерживает Reality и TLS, транспорты `tcp`, `xhttp`, `ws`, `grpc`.
+
 ## [4.2.1] — 2026-11-13
 
 ### Fixed

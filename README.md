@@ -186,6 +186,30 @@ const key = secret("DATABASE_URL");      // секрет с понятной о�
 во внутренний адрес сети (`<scheme>://<project>-<scenario>-<service>:<port>`; scheme по образу
 целевого image: redis/postgresql/http). Для статических образов без импорта SDK.
 
+### Egress-сервис: HTTP-прокси с VLESS/Reality-выходом
+
+Обычный docker-сервис с полем `egress` превращается в исходящий прокси. Pegas сам собирает
+Xray-конфиг из секрета, монтирует его через compose-`configs`, не публикует порт и выставляет
+healthcheck процесса:
+
+```jsonc
+"egress": {
+  "runtime": { "production": { "driver": "docker" } },
+  "image":   { "production": "ghcr.io/xtls/xray-core:26.11.9" },
+  "port":    { "production": 10809 },
+  "secrets": ["EGRESS_VLESS_URL"],
+  "egress":  { "secret": "EGRESS_VLESS_URL" }
+},
+"api": {
+  "env": { "EGRESS_PROXY_URL": { "production": "pegas://egress" } }
+}
+```
+
+Значение `EGRESS_VLESS_URL` — полная `vless://`-ссылка в `.env`. Соседние сервисы получают
+`http://<project>-<scenario>-egress:10809`; TLS/Reality-параметры, транспорт (`tcp`, `xhttp`,
+`ws`, `grpc`) и ключи берутся из ссылки. Порт наружу не публикуется, `build`, `ports` и
+`scope: "shared"` для egress запрещены.
+
 ---
 
 ## Для ИИ-агентов
