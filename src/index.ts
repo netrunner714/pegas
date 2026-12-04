@@ -167,7 +167,7 @@ export async function main(argv = process.argv.slice(2), options: MainOptions = 
       const code = await handleRun({
         cwd: values.cwd as string | undefined,
         scenario: (values.scenario as string | undefined) || (values.env as string | undefined),
-        service: positionals[1],
+        services: positionals.slice(1),
         command: doubleDashIdx < 0 ? [] : argv.slice(doubleDashIdx + 1),
       });
       if (code !== 0 && !options.noExit) process.exitCode = code;

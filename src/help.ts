@@ -135,13 +135,13 @@ export const COMMANDS: CliCommandDef[] = [
   },
   {
     name: "run",
-    summary: "Run one host service with its Pegas context, config and declared secrets",
-    usage: "run <service> -s <scenario> -- <command> [args...]",
+    summary: "Run host services with their Pegas contexts, config and declared secrets",
+    usage: "run [service...] -s <scenario> [-- <command> [args...]]",
     options: [
       { name: "scenario", type: "string", short: "s", placeholder: "<name>", description: "Target scenario (default: development)" },
       { name: "cwd", type: "string", placeholder: "<path>", description: "Project directory" },
     ],
-    examples: ["$ pegas run api -s development -- bun run dev"],
+    examples: ["$ pegas run -s development", "$ pegas run api web -s development", "$ pegas run api -s development -- bun run dev"],
   },
   {
     name: "disconnect",

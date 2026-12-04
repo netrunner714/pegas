@@ -28,6 +28,9 @@ export function prepareHostEnvironment(
   for (const key of getContractSecretKeys(contract)) delete env[key];
   delete env.PEGAS_SERVICE;
   Object.assign(env, parsed.env ?? {});
+  // Bun иначе автоматически загрузит весь .env заново, включая секреты
+  // соседних сервисов. Флаг наследуется и вложенными запусками Bun.
+  env.BUN_OPTIONS = `${env.BUN_OPTIONS ?? ""} --no-env-file`.trim();
   for (const key of service.secrets ?? []) {
     const value = secrets.get(key) ?? parentEnv[key];
     if (!value) throw new Error(`Для сервиса ${serviceName} отсутствует обязательный секрет ${key}.`);

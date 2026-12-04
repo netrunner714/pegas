@@ -81,9 +81,9 @@ pegas connect -s stage
 pegas connect -s production --dry-run
 ```
 
-### `pegas run <service> -s <scenario> -- <command> [args...]`
+### `pegas run [service...] -s <scenario> [-- <command> [args...]]`
 
-Run one host service with its Pegas context, config and declared secrets
+Run host services with their Pegas contexts, config and declared secrets
 
 Флаги:
 
@@ -95,6 +95,8 @@ Run one host service with its Pegas context, config and declared secrets
 Примеры:
 
 ```bash
+pegas run -s development
+pegas run api web -s development
 pegas run api -s development -- bun run dev
 ```
 

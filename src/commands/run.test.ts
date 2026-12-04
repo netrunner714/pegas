@@ -58,6 +58,14 @@ describe("pegas run", () => {
       expect(JSON.parse(await fs.readFile(output, "utf8"))).toEqual(["-scenario", "--flag"]);
     } finally { await fs.rm(dir, { recursive: true, force: true }); }
   });
+  it("Bun не подгружает чужие секреты из .env", async () => {
+    const dir = await fixture();
+    try {
+      await fs.writeFile(path.join(dir, "check.ts"), "await Bun.write('out.json',JSON.stringify({api:process.env.API_SECRET,web:process.env.WEB_SECRET}))");
+      expect(await handleRun({ cwd: dir, service: "api", command: ["bun", "run", "check.ts"] })).toBe(0);
+      expect(JSON.parse(await fs.readFile(path.join(dir, "out.json"), "utf8"))).toEqual({ api: "api-value" });
+    } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  });
   it.skipIf(process.platform === "win32")("передаёт SIGTERM группе потомков и возвращает код сигнала", async () => {
     const dir = await fixture();
     const cli = path.resolve(import.meta.dirname, "../index.ts");
@@ -79,4 +87,36 @@ describe("pegas run", () => {
       expect(await fs.readFile(path.join(dir, "term-child"), "utf8")).toBe("");
     } finally { runner.kill("SIGKILL"); await fs.rm(dir, { recursive: true, force: true }); }
   }, 10000);
+  it("останавливает группу при ошибке одного сервиса", async () => {
+    const dir = await fixture();
+    try {
+      const contract = JSON.parse(await fs.readFile(path.join(dir, "pegas.json"), "utf8"));
+      contract.services.api.hostCommand = { development: ["node", "-e", "setTimeout(()=>process.exit(7),500)"] };
+      contract.services.web.hostCommand = { development: ["node", "-e", "require('node:fs').writeFileSync('ready-web','');process.on('SIGTERM',()=>{require('node:fs').writeFileSync('term-web','');process.exit(0)});setInterval(()=>{},1000)"] };
+      await fs.writeFile(path.join(dir, "pegas.json"), JSON.stringify(contract));
+      expect(await handleRun({ cwd: dir, services: ["api", "web"], command: [] })).toBe(7);
+      expect(await fs.readFile(path.join(dir, "ready-web"), "utf8")).toBe("");
+      expect(await fs.readFile(path.join(dir, "term-web"), "utf8")).toBe("");
+    } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  });
+  it("не запускает ни один процесс, если конфигурация группы неполна", async () => {
+    const dir = await fixture();
+    try {
+      const contract = JSON.parse(await fs.readFile(path.join(dir, "pegas.json"), "utf8"));
+      contract.services.api.hostCommand = { development: ["node", "-e", "require('node:fs').writeFileSync('started','')"] };
+      await fs.writeFile(path.join(dir, "pegas.json"), JSON.stringify(contract));
+      await expect(handleRun({ cwd: dir, services: ["api", "web"], command: [] })).rejects.toThrow("hostCommand");
+      expect(await fs.access(path.join(dir, "started")).then(() => true, () => false)).toBe(false);
+    } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  });
+  it("отклоняет рабочую папку за пределами проекта через симлинк", async () => {
+    const dir = await fixture();
+    try {
+      const contract = JSON.parse(await fs.readFile(path.join(dir, "pegas.json"), "utf8"));
+      contract.services.api.hostCwd = { development: "outside" };
+      await fs.symlink(os.tmpdir(), path.join(dir, "outside"));
+      await fs.writeFile(path.join(dir, "pegas.json"), JSON.stringify(contract));
+      await expect(handleRun({ cwd: dir, service: "api", command: ["node", "-v"] })).rejects.toThrow("вне проекта");
+    } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  });
 });

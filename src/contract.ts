@@ -42,7 +42,7 @@ const SHARED_TENANT_NAME_REGEX = /^[a-z_][a-z0-9_]*$/;
 
 /** Сценарные поля сервиса: каждое обязано быть картой по scenarios. */
 export const SCENARIO_FIELDS = [
-  "runtime", "image", "build", "command", "port", "ports", "domains", "routes", "protocol", "strategy",
+  "runtime", "image", "build", "command", "hostCommand", "hostCwd", "port", "ports", "domains", "routes", "protocol", "strategy",
   "publicHost", "volumes", "dependsOn", "healthcheck", "cors",
   "scope", "shared", "networkAliases", "backup",
 ] as const;
@@ -395,6 +395,23 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
       const isHost = rt?.driver === "bun";
       const isDocker = rt?.driver === "docker";
       const prefix = `${base}${scenarios.length > 1 ? `.${sc}` : ""}`;
+
+      const hostCommand = svc.hostCommand?.[sc];
+      if (hostCommand !== undefined && hostCommand !== null) {
+        if (!Array.isArray(hostCommand) || hostCommand.length === 0 || hostCommand.some((arg) => typeof arg !== "string") || !hostCommand[0]) {
+          add(`${prefix} hostCommand`, "hostCommand — непустой массив executable и аргументов либо null.");
+        } else if (!isHost) {
+          add(`${prefix} hostCommand`, "hostCommand допустим только для host-сервиса; в docker-сценарии укажите null.");
+        }
+      }
+      const hostCwd = svc.hostCwd?.[sc];
+      if (hostCwd !== undefined && hostCwd !== null) {
+        if (typeof hostCwd !== "string" || !hostCwd || path.isAbsolute(hostCwd) || hostCwd.split(/[\\/]/).includes("..")) {
+          add(`${prefix} hostCwd`, "hostCwd — относительный путь внутри проекта либо null.");
+        } else if (!isHost) {
+          add(`${prefix} hostCwd`, "hostCwd допустим только для host-сервиса; в docker-сценарии укажите null.");
+        }
+      }
 
       // domains: только HTTP + только с портом + не при host-драйвере
       const domains = (svc.domains as ScenarioMap<string[]> | undefined)?.[sc];
