@@ -269,10 +269,11 @@ export async function ensureGatewayContainer(gatewayDir: string, recreate = fals
     ? `services:\n  caddy:\n    environment: ${JSON.stringify({ PEGAS_ACME_EMAIL: settings.acmeEmail })}\n    labels: ${JSON.stringify(baseOverride.services.caddy.labels)}\n    networks: ${JSON.stringify(baseOverride.services.caddy.networks)}\n    ports: !override ${JSON.stringify(ports)}\nnetworks: ${JSON.stringify(baseOverride.networks)}\n`
     : JSON.stringify(baseOverride);
 
+  // Project operations may start the shared Gateway. Only gateway apply can replace it.
   try {
     execFileSync("docker", [
       "compose", "--project-directory", gatewayDir,
-      "-f", composeFile, "-f", "-", "up", "-d", ...(recreate ? ["--force-recreate"] : []), "caddy",
+      "-f", composeFile, "-f", "-", "up", "-d", recreate ? "--force-recreate" : "--no-recreate", "caddy",
     ], {
       cwd: gatewayDir,
       input: override,

@@ -386,8 +386,39 @@ networks:
     // =========================================================================
     logPhase(5, "Physical HTTP Traffic & Tenant Isolation (Real L7 Proxy Delivery)");
 
-    const recreated = await execAsync("node", [BIN_PATH, "gateway", "apply", "--gateway-dir", gatewayDir]);
+    const profileHome = path.join(mainSandboxDir, "machine-profile");
+    await fs.mkdir(profileHome);
+    await fs.writeFile(path.join(profileHome, "gateway.json"), JSON.stringify({
+      httpBind: "127.0.0.1",
+      httpsBind: "127.0.0.1",
+      publishUdp: false,
+    }));
+    const machineEnv = { ...process.env, PEGAS_HOME: profileHome };
+    const gatewayState = async () => {
+      const result = await execAsync("docker", ["inspect", "pegas-gateway", "--format", "{{.Id}} {{json .HostConfig.PortBindings}}"]);
+      if (result.code !== 0 || !result.stdout) throw new Error(`Cannot inspect e2e Gateway: ${result.stderr}`);
+      const separator = result.stdout.indexOf(" ");
+      return { id: result.stdout.slice(0, separator), ports: JSON.parse(result.stdout.slice(separator + 1)) };
+    };
+    const before = await gatewayState();
+    for (const command of ["connect", "deploy"]) {
+      const args = [BIN_PATH, command, "-s", "production", "--gateway-dir", gatewayDir];
+      if (command === "deploy") args.push("--skip-dns-check");
+      const result = await execAsync("node", args, { cwd: pAlphaDir, env: machineEnv });
+      if (result.code !== 0) throw new Error(`Project ${command} failed with unapplied profile: ${result.stderr}`);
+      const current = await gatewayState();
+      if (current.id !== before.id || JSON.stringify(current.ports) !== JSON.stringify(before.ports)) {
+        throw new Error(`Project ${command} modified the shared Gateway before gateway apply.`);
+      }
+    }
+    const recreated = await execAsync("node", [BIN_PATH, "gateway", "apply", "--gateway-dir", gatewayDir], { env: machineEnv });
     if (recreated.code !== 0) throw new Error(`Gateway recreation failed: ${recreated.stderr}`);
+    const applied = await gatewayState();
+    if (applied.id === before.id || applied.ports["443/udp"]?.length ||
+        applied.ports["80/tcp"]?.[0]?.HostIp !== "127.0.0.1" ||
+        applied.ports["443/tcp"]?.[0]?.HostIp !== "127.0.0.1") {
+      throw new Error("Gateway apply did not install the requested loopback-only TCP publications.");
+    }
 
     // Wait a brief moment for Caddy routing table to stabilize
     await new Promise((r) => setTimeout(r, 1000));

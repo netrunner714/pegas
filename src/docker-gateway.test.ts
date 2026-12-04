@@ -64,6 +64,7 @@ describe("shared gateway container management", () => {
     expect(res.success).toBe(true);
     const upCall = execFileSyncCalls.find((c) => c.args[0] === "compose" && c.args.includes("up"));
     expect(upCall).toBeDefined();
+    expect(upCall!.args).toContain("--no-recreate");
     const override = String(upCall!.opts.input);
     expect(override).toContain("pegas.gateway");
     expect(override).toContain("pegas-gateway");

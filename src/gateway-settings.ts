@@ -24,7 +24,7 @@ export function gatewayRuntimeSettings() {
   function bind(key: string): string {
     if (!(key in profile)) return "";
     if (typeof profile[key] !== "string" || !isIP(profile[key]) || profile[key].includes("%")) throw new Error(`${key} must be an IP address`);
-    return profile[key];
+    return isIP(profile[key]) === 6 ? new URL(`http://[${profile[key]}]`).hostname.slice(1, -1) : profile[key];
   }
   const publishUdp = "publishUdp" in profile ? profile.publishUdp : true;
   if (typeof publishUdp !== "boolean") throw new Error("publishUdp must be boolean");
