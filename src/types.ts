@@ -150,6 +150,10 @@ export interface ServiceContract {
   build?: ScenarioMap<ServiceBuild | null>;
   /** Команда процесса внутри контейнера (сценарная карта). */
   command?: ScenarioMap<string[]>;
+  /** Команда host-процесса как executable/argv; null для остальных сценариев. */
+  hostCommand?: ScenarioMap<string[] | null>;
+  /** Рабочая папка host-процесса относительно корня проекта; null означает корень. */
+  hostCwd?: ScenarioMap<string | null>;
   /** Логический TCP-порт сервиса (сценарная карта); обязателен при domains. */
   port?: ScenarioMap<number>;
   /** Физический проброс портов на хост (сценарная карта; [] вне dev — норма). */

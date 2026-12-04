@@ -81,6 +81,25 @@ pegas connect -s stage
 pegas connect -s production --dry-run
 ```
 
+### `pegas run [service...] -s <scenario> [-- <command> [args...]]`
+
+Run host services with their Pegas contexts, config and declared secrets
+
+Флаги:
+
+```text
+-s, --scenario <name>  Целевой сценарий из pegas.json (например, development, production, stage)
+--cwd <path>           Целевой каталог проекта
+```
+
+Примеры:
+
+```bash
+pegas run -s development
+pegas run api web -s development
+pegas run api -s development -- bun run dev
+```
+
 ### `pegas disconnect -s <scenario> [options]`
 
 Удаляет route-файл разработки из шлюза и останавливает шлюз, если он больше никем не используется

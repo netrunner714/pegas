@@ -816,6 +816,39 @@
               }
             }
           }
+        },
+        "hostCommand": {
+          "type": "object",
+          "description": "Команда host-сервиса по сценариям; null для остальных сценариев.",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "hostCwd": {
+          "type": "object",
+          "description": "Рабочая папка host-сервиса относительно корня проекта; null означает корень.",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "minLength": 1
+              }
+            ]
+          }
         }
       },
       "examples": [

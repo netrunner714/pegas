@@ -704,3 +704,22 @@ describe("маршруты по путям", () => {
     expect(issues.some((i) => i.path.endsWith(".path"))).toBe(true);
   });
 });
+
+describe("hostCommand и hostCwd", () => {
+  it("принимает команды только для host-сценариев", () => {
+    const c = validContract();
+    c.services.web.hostCommand = { development: ["bun", "run", "dev"], stage: null, production: null };
+    c.services.web.hostCwd = { development: "apps/web", stage: null, production: null };
+    expect(validatePegasContract(c)).toEqual([]);
+  });
+  it("отклоняет docker-команду, неполную карту и выход из проекта", () => {
+    const c = validContract();
+    c.services.web.hostCommand = { development: ["bun"], stage: ["node"], production: [] };
+    c.services.web.hostCwd = { development: "../outside", stage: null } as any;
+    const problems = validatePegasContract(c);
+    expect(problems.some((i) => i.path.includes("hostCommand") && i.message.includes("docker"))).toBe(true);
+    expect(problems.some((i) => i.path.includes("hostCommand") && i.message.includes("непустой"))).toBe(true);
+    expect(problems.some((i) => i.path.includes("hostCwd") && i.message.includes("относительный"))).toBe(true);
+    expect(problems.some((i) => i.path.endsWith("hostCwd") && i.message.includes("production"))).toBe(true);
+  });
+});
