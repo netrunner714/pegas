@@ -24,7 +24,7 @@ export const GATEWAY_CONTRACT_FIELDS = ["httpPort", "httpsPort", "admin", "acmeE
 export const SERVICE_CONTRACT_EXTRA_FIELDS = ["env", "secrets", "egress"] as const;
 
 /** Публичный URL JSON Schema контракта: включает IDE-подсказки в pegas.json. */
-export const CONTRACT_SCHEMA_URL = "https://pegas.netrunner714.ru/schemas/pegas.json";
+export const CONTRACT_SCHEMA_URL = "https://netrunner714.ru/pegas/schemas/pegas.json";
 
 /** Паттерн имени сценария (столп 2, правило 4). */
 const SCENARIO_NAME_REGEX = /^[a-z0-9-]+$/;
