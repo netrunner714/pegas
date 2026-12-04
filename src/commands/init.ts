@@ -11,7 +11,7 @@ import type { InitOptions } from "../types.js";
 export const PEGAS_AGENT_RULES = `<!-- BEGIN:pegas-rules -->
 ## Pegas
 - Проект работает на Pegas: L7-шлюз Caddy + контракт \`pegas.json\`. Контракт — единственный источник истины о топологии; docker-compose, Caddyfile и ручные CORS-списки не нужны.
-- Полный контекст: \`bunx pegas llms\`, \`pegas --help\`, схема https://pegas.netrunner714.ru/schemas/pegas.json.
+- Полный контекст: \`bunx pegas llms\`, \`pegas --help\`, схема https://netrunner714.ru/pegas/schemas/pegas.json.
 - \`pegas check\` — read-only аудит репозитория; \`pegas connect -s <scenario>\` объявляет маршруты; \`pegas deploy -s <scenario>\` поднимает docker-сервисы; \`pegas status\` показывает состояние.
 - Сценарий — флаг запуска, не ветвление в коде. Топология и конфиг читаются через \`@netrunner714/pegas/runtime\`: \`currentService()\`, \`services()\`, \`secret()\`, \`config()\` / \`optionalConfig()\`.
 - Запрещены в коде \`process.env.PORT\`, \`APP_DOMAIN\`, \`CLIENT_ORIGINS\` и ветвления по \`NODE_ENV\`/\`PEGAS_ENV\`: значения приходят из SDK.
@@ -110,7 +110,7 @@ export async function handleInit(options: InitOptions = {}): Promise<void> {
   for (const action of actions) console.log(`  ✓ ${action}`);
   if (actions.length === 0) console.log(`  ℹ️ Всё уже на месте (идемпотентность)`);
   console.log(`\nЧто дальше:`);
-  console.log(`  1. Напишите pegas.json по схеме https://pegas.netrunner714.ru/schemas/pegas.json`);
+  console.log(`  1. Напишите pegas.json по схеме https://netrunner714.ru/pegas/schemas/pegas.json`);
   console.log(`     (контекст для агента: bunx pegas llms; эталон — в пакете и на сайте)`);
   console.log(`  2. pegas check — проверьте контракт`);
   console.log(`  3. pegas connect + pegas deploy -s development — начать работу\n`);

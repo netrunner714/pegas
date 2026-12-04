@@ -5,6 +5,12 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [5.1.1] — 2026-12-04
+
+### Fixed
+
+- Ссылка на JSON Schema указывает на действующий адрес `netrunner714.ru/pegas/schemas/pegas.json`.
+
 ## [5.1.0] — 2026-12-04
 
 ### Added

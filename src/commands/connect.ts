@@ -53,7 +53,7 @@ async function handleConnectUnlocked(options: ConnectOptions = {}): Promise<void
   try {
     rawContract = await fs.readFile(contractPath, "utf-8");
   } catch {
-    const msg = `Contract ${CONTRACT_FILENAME} not found in ${projectRoot}. Напишите контракт по схеме https://pegas.netrunner714.ru/schemas/pegas.json (контекст: pegas llms).`;
+    const msg = `Contract ${CONTRACT_FILENAME} not found in ${projectRoot}. Напишите контракт по схеме https://netrunner714.ru/pegas/schemas/pegas.json (контекст: pegas llms).`;
     if (isJson) console.log(JSON.stringify({ error: msg }));
     else console.error(`❌ Error: ${msg}`);
     if (!options.noExit) process.exit(1);

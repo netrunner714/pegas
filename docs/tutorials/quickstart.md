@@ -20,7 +20,7 @@ npx @netrunner714/pegas init
 Команда добавляет блок Pegas в `AGENTS.md`, создаёт `.pegas/` и правит
 `.gitignore` (`.pegas`, `.env*`, `!.env.example`).
 Контракт `pegas.json` инициализация **не создаёт** — его пишут по
-[схеме](https://pegas.netrunner714.ru/schemas/pegas.json) и эталону `example.json`
+[схеме](https://netrunner714.ru/pegas/schemas/pegas.json) и эталону `example.json`
 (разработчик или агент). Предпросмотр без записи:
 
 ```bash
@@ -33,7 +33,7 @@ npx @netrunner714/pegas init --dry-run
 
 ```jsonc
 {
-  "$schema": "https://pegas.netrunner714.ru/schemas/pegas.json",
+  "$schema": "https://netrunner714.ru/pegas/schemas/pegas.json",
   "projectName": "my-app",
   "scenarios": ["development", "production"],
   "gateway": {
