@@ -306,7 +306,7 @@ async function runUnifiedE2E() {
     const testCompose = `services:
   caddy:
     image: caddy:2-alpine
-    container_name: gateway-caddy
+    container_name: pegas-gateway
     restart: unless-stopped
     ports:
       - "80:80"
@@ -323,7 +323,6 @@ networks:
 `;
     await fs.writeFile(path.join(gatewayDir, "docker-compose.yml"), testCompose, "utf-8");
     await execAsync("docker", ["network", "create", "pegas-network"]).catch(() => {});
-    await execAsync("docker", ["rm", "-f", "gateway-caddy"]).catch(() => {});
     const startGwRes = await execAsync("docker", ["compose", "up", "-d"], { cwd: gatewayDir });
     if (startGwRes.code !== 0) {
       throw new Error(`Failed to initialize test gateway container: ${startGwRes.stderr}`);
@@ -386,6 +385,9 @@ networks:
     // Phase 5: ⚡ Physical HTTP Traffic & Isolation Assertions
     // =========================================================================
     logPhase(5, "Physical HTTP Traffic & Tenant Isolation (Real L7 Proxy Delivery)");
+
+    const recreated = await execAsync("node", [BIN_PATH, "gateway", "apply", "--gateway-dir", gatewayDir]);
+    if (recreated.code !== 0) throw new Error(`Gateway recreation failed: ${recreated.stderr}`);
 
     // Wait a brief moment for Caddy routing table to stabilize
     await new Promise((r) => setTimeout(r, 1000));

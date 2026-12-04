@@ -244,10 +244,7 @@
     },
     "gatewayScenario": {
       "type": "object",
-      "required": [
-        "httpPort",
-        "httpsPort"
-      ],
+      "examples": [{}],
       "additionalProperties": false,
       "properties": {
         "httpPort": {

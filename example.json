@@ -7,18 +7,9 @@
     "production"
   ],
   "gateway": {
-    "development": {
-      "httpPort": 80,
-      "httpsPort": 443
-    },
-    "stage": {
-      "httpPort": 80,
-      "httpsPort": 443
-    },
-    "production": {
-      "httpPort": 80,
-      "httpsPort": 443
-    }
+    "development": {},
+    "stage": {},
+    "production": {}
   },
   "services": {
     "redis-queue": {

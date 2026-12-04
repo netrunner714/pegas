@@ -40,8 +40,8 @@ const CONTRACT_EXAMPLE = `## Example pegas.json
   "projectName": "my-app",
   "scenarios": ["development", "production"],
   "gateway": {
-    "development": { "httpPort": 80, "httpsPort": 443 },
-    "production": { "httpPort": 80, "httpsPort": 443, "acmeEmail": "ops@my-app.com" }
+    "development": {},
+    "production": {}
   },
   "services": {
     "web": {

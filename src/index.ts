@@ -276,6 +276,18 @@ export async function main(argv = process.argv.slice(2), options: MainOptions = 
       break;
     }
 
+    case "gateway": {
+      if (positionals.length !== 2 || positionals[1] !== "apply") throw new Error("Usage: pegas gateway apply");
+      if (values["dry-run"]) throw new Error("Use pegas status to inspect gateway settings without recreating Caddy.");
+      const { withRuntimeLock } = await import("./runtime-lock.js");
+      const { findGatewayDir } = await import("./gateway.js");
+      const { ensureGatewayContainer } = await import("./docker.js");
+      const dir = await findGatewayDir(values["gateway-dir"] as string | undefined);
+      const result = await withRuntimeLock(() => ensureGatewayContainer(dir, true));
+      if (!result.success) throw new Error(result.stderr);
+      console.log(values.json ? JSON.stringify(result) : "Gateway applied and project networks restored.");
+      break;
+    }
     case "status": {
       await dispatch.handleStatus({
         gatewayDir: values["gateway-dir"] as string | undefined,

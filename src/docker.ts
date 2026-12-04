@@ -10,6 +10,9 @@ import { PEGAS_CADDY_VERSION } from "./binary.js";
  */
 export const PEGAS_GATEWAY_IMAGE = `caddy:${PEGAS_CADDY_VERSION}-alpine`;
 
+import { gatewayPorts, gatewayRuntimeSettings } from "./gateway-settings.js";
+export { gatewayRuntimeSettings } from "./gateway-settings.js";
+
 const execFileAsync = promisify(execFile);
 
 export interface CommandResult {
@@ -98,29 +101,6 @@ async function findGatewayComposeFile(gatewayDir: string): Promise<string | null
   return null;
 }
 
-function envPort(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (!raw) return fallback;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1 || value > 65535) {
-    throw new Error(`${name} должен быть целым числом 1–65535 (получено "${raw}").`);
-  }
-  return value;
-}
-
-/**
- * Машинные настройки общего шлюза (issue #6). Живут вне контракта проекта:
- * один шлюз на машину, поэтому порты и ACME email задаются окружением хоста.
- * Контракт обязан с ними совпадать — это проверяет валидатор.
- */
-export function gatewayRuntimeSettings(): { httpPort: number; httpsPort: number; acmeEmail: string } {
-  return {
-    httpPort: envPort("PEGAS_GATEWAY_HTTP_PORT", 80),
-    httpsPort: envPort("PEGAS_GATEWAY_HTTPS_PORT", 443),
-    acmeEmail: (process.env.PEGAS_ACME_EMAIL || "admin@netrunner714.ru").trim(),
-  };
-}
-
 /**
  * Первый запуск на сервере: создаёт каталог шлюза со стандартным Caddyfile,
  * Compose-файлом и conf.d. Существующие файлы никогда не перезаписываются.
@@ -134,7 +114,7 @@ export async function ensureGatewayFiles(gatewayDir: string): Promise<void> {
     await fs.mkdir(path.join(gatewayDir, "conf.d"), { recursive: true });
     const caddyfile = [
       "{",
-      `    email ${settings.acmeEmail}`,
+      settings.profile ? "    email {$PEGAS_ACME_EMAIL}" : `    email ${settings.acmeEmail}`,
       // Admin endpoint нужен pegas reload; наружу он не публикуется.
       "    admin localhost:2019",
       "}",
@@ -146,9 +126,7 @@ export async function ensureGatewayFiles(gatewayDir: string): Promise<void> {
   }
 
   const composePath = path.join(gatewayDir, "compose.yml");
-  try {
-    await fs.access(composePath);
-  } catch {
+  if (!(await findGatewayComposeFile(gatewayDir))) {
     const compose = [
       "services:",
       "  caddy:",
@@ -156,9 +134,7 @@ export async function ensureGatewayFiles(gatewayDir: string): Promise<void> {
       "    container_name: pegas-gateway",
       "    restart: unless-stopped",
       "    ports:",
-      `      - "${settings.httpPort}:80"`,
-      `      - "${settings.httpsPort}:443"`,
-      `      - "${settings.httpsPort}:443/udp"`,
+      ...gatewayPorts(settings).map(port => `      - "${port}"`),
       "    volumes:",
       "      - ./Caddyfile:/etc/caddy/Caddyfile:ro",
       "      - ./conf.d:/etc/caddy/conf.d:ro",
@@ -250,16 +226,19 @@ async function attachGatewayToExistingProjectNetworks(): Promise<void> {
   const listed = await runCommand("docker", [
     "network", "ls", "--filter", "name=pegas-net-", "--format", "{{.Name}}",
   ]);
-  if (!listed.success) return;
+  if (!listed.success) throw new Error(`Cannot list project networks: ${listed.stderr}`);
   const networks = listed.stdout
     .split(/\s+/)
     .filter((name) => name.startsWith("pegas-net-"));
+  const failures: string[] = [];
   for (const network of networks) {
-    await connectContainerToNetwork("pegas-gateway", network, "pegas-gateway");
+    const result = await attachGatewayToNetwork(network);
+    if (!result.success) failures.push(`${network}: ${result.stderr}`);
   }
+  if (failures.length) throw new Error(`Gateway network restoration failed: ${failures.join(", ")}`);
 }
 
-export async function ensureGatewayContainer(gatewayDir: string): Promise<CommandResult> {
+export async function ensureGatewayContainer(gatewayDir: string, recreate = false): Promise<CommandResult> {
   await ensureGatewayFiles(gatewayDir);
 
   const networkReady = await ensureDockerNetwork("pegas-network");
@@ -272,7 +251,9 @@ export async function ensureGatewayContainer(gatewayDir: string): Promise<Comman
     return { success: false, stdout: "", stderr: `No Compose file found in shared Gateway directory: ${gatewayDir}` };
   }
 
-  const override = JSON.stringify({
+  const settings = gatewayRuntimeSettings();
+  const ports = gatewayPorts(settings);
+  const baseOverride = {
     services: {
       caddy: {
         labels: { "pegas.gateway": "true", "pegas.gateway-dir": gatewayDir },
@@ -282,12 +263,16 @@ export async function ensureGatewayContainer(gatewayDir: string): Promise<Comman
     networks: {
       "pegas-network": { external: true, name: "pegas-network" },
     },
-  });
+  };
+  // Compose normally merges published ports, which could leave an old public binding active.
+  const override = settings.profile
+    ? `services:\n  caddy:\n    environment: ${JSON.stringify({ PEGAS_ACME_EMAIL: settings.acmeEmail })}\n    labels: ${JSON.stringify(baseOverride.services.caddy.labels)}\n    networks: ${JSON.stringify(baseOverride.services.caddy.networks)}\n    ports: !override ${JSON.stringify(ports)}\nnetworks: ${JSON.stringify(baseOverride.networks)}\n`
+    : JSON.stringify(baseOverride);
 
   try {
     execFileSync("docker", [
       "compose", "--project-directory", gatewayDir,
-      "-f", composeFile, "-f", "-", "up", "-d", "caddy",
+      "-f", composeFile, "-f", "-", "up", "-d", ...(recreate ? ["--force-recreate"] : []), "caddy",
     ], {
       cwd: gatewayDir,
       input: override,
@@ -301,7 +286,7 @@ export async function ensureGatewayContainer(gatewayDir: string): Promise<Comman
     const stdout = (error?.stdout || "").toString().trim();
     const stderr = (error?.stderr || error?.message || "Failed to start shared Gateway.").toString().trim();
     if (/port is already allocated|address already in use|failed to bind|bind: permission denied/i.test(stderr)) {
-      return { success: false, stdout, stderr: "Shared Caddy Gateway cannot bind host port 80 or 443. Free the conflicting port and retry. Docker reported: " + stderr };
+      return { success: false, stdout, stderr: `Shared Caddy Gateway cannot bind host ports (configured: ${ports.join(", ")}). Docker reported: ` + stderr };
     }
     return { success: false, stdout, stderr };
   }

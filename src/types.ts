@@ -72,9 +72,9 @@ export interface SharedTenantConfig {
 /** Конфигурация шлюза для сценария (замещает v2 devGateway и статический gateway). */
 export interface GatewayScenarioConfig {
   /** Хостовый HTTP-порт шлюза (обычно 80). */
-  httpPort: number;
+  httpPort?: number;
   /** Хостовый HTTPS-порт шлюза (обычно 443). */
-  httpsPort: number;
+  httpsPort?: number;
   /** Включить admin-интерфейс Caddy (:2019) для сценария. */
   admin?: boolean;
   /** Email для ACME/Let's Encrypt; требуется для не-dev HTTPS-сценариев. */

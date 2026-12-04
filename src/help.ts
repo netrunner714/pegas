@@ -47,6 +47,12 @@ export const GLOBAL_OPTIONS: CliOptionDef[] = [
 
 export const COMMANDS: CliCommandDef[] = [
   {
+    name: "gateway",
+    summary: "Apply machine gateway settings and restore project network connections",
+    usage: "gateway apply [--gateway-dir <path>]",
+    examples: ["$ pegas gateway apply"],
+  },
+  {
     name: "init",
     summary: "Scaffold Pegas files: AGENTS.md marker block, .pegas/, .gitignore entries (pegas.json is NOT created)",
     usage: "init [options]",

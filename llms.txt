@@ -29,6 +29,7 @@
 - Local dev HTTPS: `pegas ca install` (one-time), clean URLs on port 443 (`[service].[project].localhost`).
 
 ## CLI Usage for Agents
+- `npx pegas gateway apply [--gateway-dir <path>]` — Apply machine gateway settings and restore project network connections.
 - `npx @netrunner714/pegas init [options]` (--force, --dry-run, --cwd) — Scaffold Pegas files: AGENTS.md marker block, .pegas/, .gitignore entries (pegas.json is NOT created).
 - `npx @netrunner714/pegas update [options]` (--latest, --cwd) — Update local @netrunner714/pegas dependency in the current project.
 - `npx pegas upgrade [options]` (--latest) — Upgrade the globally installed Pegas CLI on this machine (bun add -g / npm install -g).
@@ -59,8 +60,8 @@
   "projectName": "my-app",
   "scenarios": ["development", "production"],
   "gateway": {
-    "development": { "httpPort": 80, "httpsPort": 443 },
-    "production": { "httpPort": 80, "httpsPort": 443, "acmeEmail": "ops@my-app.com" }
+    "development": {},
+    "production": {}
   },
   "services": {
     "web": {
