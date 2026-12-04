@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { handleRun } from "./run.js";
 import { getProjectRuntimeId } from "../contract.js";
 import { buildSdkContext } from "../runtime-compose.js";
@@ -58,4 +58,25 @@ describe("pegas run", () => {
       expect(JSON.parse(await fs.readFile(output, "utf8"))).toEqual(["-scenario", "--flag"]);
     } finally { await fs.rm(dir, { recursive: true, force: true }); }
   });
+  it.skipIf(process.platform === "win32")("передаёт SIGTERM группе потомков и возвращает код сигнала", async () => {
+    const dir = await fixture();
+    const cli = path.resolve(import.meta.dirname, "../index.ts");
+    const childScript = `const fs=require('node:fs');fs.writeFileSync('ready-child','');process.on('SIGTERM',()=>{fs.writeFileSync('term-child','');process.exit(0)});setInterval(()=>{},1000)`;
+    const parentScript = `const fs=require('node:fs');require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(childScript)}],{stdio:'ignore'});fs.writeFileSync('ready-parent','');process.on('SIGTERM',()=>{fs.writeFileSync('term-parent','');process.exit(0)});setInterval(()=>{},1000)`;
+    const runner = spawn("bun", ["run", cli, "run", "api", "--", "node", "-e", parentScript], { cwd: dir, stdio: "ignore" });
+    try {
+      let ready = false;
+      for (let i = 0; i < 100; i++) {
+        const [p, c] = await Promise.all(["ready-parent", "ready-child"].map((name) => fs.access(path.join(dir, name)).then(() => true, () => false)));
+        if (p && c) { ready = true; break; }
+        await Bun.sleep(50);
+      }
+      expect(ready).toBe(true);
+      const exited = new Promise<number | null>((resolve) => runner.once("close", resolve));
+      runner.kill("SIGTERM");
+      expect(await Promise.race([exited, Bun.sleep(5000).then(() => null)])).toBe(143);
+      expect(await fs.readFile(path.join(dir, "term-parent"), "utf8")).toBe("");
+      expect(await fs.readFile(path.join(dir, "term-child"), "utf8")).toBe("");
+    } finally { runner.kill("SIGKILL"); await fs.rm(dir, { recursive: true, force: true }); }
+  }, 10000);
 });

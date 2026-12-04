@@ -45,6 +45,7 @@ export async function handleRun(options: RunOptions): Promise<number> {
     cwd: root, env, stdio: "inherit", shell: false, detached: process.platform !== "win32",
   });
   let forceTimer: NodeJS.Timeout | undefined;
+  let receivedSignal: NodeJS.Signals | undefined;
   const forward = (signal: NodeJS.Signals) => {
     if (!child.pid) return;
     try {
@@ -55,6 +56,7 @@ export async function handleRun(options: RunOptions): Promise<number> {
     }
   };
   const onSignal = (signal: NodeJS.Signals) => {
+    receivedSignal ??= signal;
     forward(signal);
     if (!forceTimer) forceTimer = setTimeout(() => forward("SIGKILL"), 5000);
   };
@@ -65,7 +67,10 @@ export async function handleRun(options: RunOptions): Promise<number> {
   try {
     return await new Promise<number>((resolve, reject) => {
       child.once("error", reject);
-      child.once("close", (code, signal) => resolve(code ?? (signal ? 128 + (os.constants.signals[signal] ?? 0) : 1)));
+      child.once("close", (code, signal) => {
+        const effectiveSignal = receivedSignal ?? signal;
+        resolve(effectiveSignal ? 128 + (os.constants.signals[effectiveSignal] ?? 0) : (code ?? 1));
+      });
     });
   } finally {
     process.off("SIGINT", onInt);
