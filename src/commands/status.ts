@@ -1,3 +1,4 @@
+import { gatewayReport } from "../gateway-report.js";
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
@@ -672,6 +673,7 @@ export async function handleStatus(options: StatusOptions = {}): Promise<void> {
   const netInspect = await runCommand("docker", ["network", "inspect", "pegas-network"]);
   const networkOk = netInspect.success;
 
+  const publication = await gatewayReport();
   const containerStatus = await getGatewayContainerStatus(gatewayDir);
   const isRunning = containerStatus.success && containerStatus.stdout.includes("caddy");
 
@@ -905,6 +907,7 @@ export async function handleStatus(options: StatusOptions = {}): Promise<void> {
           gatewayDir,
           activeRoutesCount: routes.length,
           gateway: {
+            publication,
             docker: dockerOk,
             compose: composeOk,
             network: { name: "pegas-network", exists: networkOk },
@@ -953,6 +956,7 @@ export async function handleStatus(options: StatusOptions = {}): Promise<void> {
   console.log(`  Docker Compose:     ${composeOk ? "✓ Available" : "✗ Missing"}`);
   console.log(`  Docker Network:     ${networkOk ? "✓ 'pegas-network' exists" : "✗ 'pegas-network' missing"}`);
   console.log(`  Caddy Container:    ${isRunning ? "✓ Running" : "✗ Stopped or not found"} (${PEGAS_GATEWAY_IMAGE})`);
+  console.log("  Gateway publication:", JSON.stringify(publication));
   console.log(`  Gateway Location:   ${gatewayDir}`);
   // Локальный CA нужен только для *.localhost. Публичные домены обслуживает
   // Let's Encrypt через Caddy — на проде ручной ca install не требуется.

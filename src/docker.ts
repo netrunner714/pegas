@@ -1,6 +1,8 @@
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { gatewayPorts, gatewayRuntimeSettings } from "./gateway-settings.js";
+export { gatewayRuntimeSettings } from "./gateway-settings.js";
 import { promisify } from "node:util";
 import { PEGAS_CADDY_VERSION } from "./binary.js";
 
@@ -98,35 +100,11 @@ async function findGatewayComposeFile(gatewayDir: string): Promise<string | null
   return null;
 }
 
-function envPort(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (!raw) return fallback;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1 || value > 65535) {
-    throw new Error(`${name} должен быть целым числом 1–65535 (получено "${raw}").`);
-  }
-  return value;
-}
-
-/**
- * Машинные настройки общего шлюза (issue #6). Живут вне контракта проекта:
- * один шлюз на машину, поэтому порты и ACME email задаются окружением хоста.
- * Контракт обязан с ними совпадать — это проверяет валидатор.
- */
-export function gatewayRuntimeSettings(): { httpPort: number; httpsPort: number; acmeEmail: string } {
-  return {
-    httpPort: envPort("PEGAS_GATEWAY_HTTP_PORT", 80),
-    httpsPort: envPort("PEGAS_GATEWAY_HTTPS_PORT", 443),
-    acmeEmail: (process.env.PEGAS_ACME_EMAIL || "admin@netrunner714.ru").trim(),
-  };
-}
-
 /**
  * Первый запуск на сервере: создаёт каталог шлюза со стандартным Caddyfile,
  * Compose-файлом и conf.d. Существующие файлы никогда не перезаписываются.
  */
-export async function ensureGatewayFiles(gatewayDir: string): Promise<void> {
-  const settings = gatewayRuntimeSettings();
+export async function ensureGatewayFiles(gatewayDir: string, settings = gatewayRuntimeSettings()): Promise<void> {
   const caddyfilePath = path.join(gatewayDir, "Caddyfile");
   try {
     await fs.access(caddyfilePath);
@@ -134,7 +112,7 @@ export async function ensureGatewayFiles(gatewayDir: string): Promise<void> {
     await fs.mkdir(path.join(gatewayDir, "conf.d"), { recursive: true });
     const caddyfile = [
       "{",
-      `    email ${settings.acmeEmail}`,
+      settings.file ? `    email {$PEGAS_ACME_EMAIL:${settings.acmeEmail}}` : `    email ${settings.acmeEmail}`,
       // Admin endpoint нужен pegas reload; наружу он не публикуется.
       "    admin localhost:2019",
       "}",
@@ -146,40 +124,35 @@ export async function ensureGatewayFiles(gatewayDir: string): Promise<void> {
   }
 
   const composePath = path.join(gatewayDir, "compose.yml");
-  try {
-    await fs.access(composePath);
-  } catch {
-    const compose = [
-      "services:",
-      "  caddy:",
-      `    image: ${PEGAS_GATEWAY_IMAGE}`,
-      "    container_name: pegas-gateway",
-      "    restart: unless-stopped",
-      "    ports:",
-      `      - "${settings.httpPort}:80"`,
-      `      - "${settings.httpsPort}:443"`,
-      `      - "${settings.httpsPort}:443/udp"`,
-      "    volumes:",
-      "      - ./Caddyfile:/etc/caddy/Caddyfile:ro",
-      "      - ./conf.d:/etc/caddy/conf.d:ro",
-      "      - caddy_data:/data",
-      "      - caddy_config:/config",
-      "    extra_hosts:",
-      "      - \"host.docker.internal:host-gateway\"",
-      "    networks:",
-      "      - pegas-network",
-      "",
-      "networks:",
-      "  pegas-network:",
-      "    external: true",
-      "",
-      "volumes:",
-      "  caddy_data:",
-      "  caddy_config:",
-      "",
-    ].join("\n");
-    await fs.writeFile(composePath, compose, "utf-8");
-  }
+  if (await findGatewayComposeFile(gatewayDir)) return;
+  const compose = [
+    "services:",
+    "  caddy:",
+    `    image: ${PEGAS_GATEWAY_IMAGE}`,
+    "    container_name: pegas-gateway",
+    "    restart: unless-stopped",
+    "    ports:",
+    ...gatewayPorts(settings).map(port => `      - "${port}"`),
+    "    volumes:",
+    "      - ./Caddyfile:/etc/caddy/Caddyfile:ro",
+    "      - ./conf.d:/etc/caddy/conf.d:ro",
+    "      - caddy_data:/data",
+    "      - caddy_config:/config",
+    "    extra_hosts:",
+    "      - \"host.docker.internal:host-gateway\"",
+    "    networks:",
+    "      - pegas-network",
+    "",
+    "networks:",
+    "  pegas-network:",
+    "    external: true",
+    "",
+    "volumes:",
+    "  caddy_data:",
+    "  caddy_config:",
+    "",
+  ].join("\n");
+  await fs.writeFile(composePath, compose, "utf-8");
 }
 
 /**
@@ -250,18 +223,29 @@ async function attachGatewayToExistingProjectNetworks(): Promise<void> {
   const listed = await runCommand("docker", [
     "network", "ls", "--filter", "name=pegas-net-", "--format", "{{.Name}}",
   ]);
-  if (!listed.success) return;
+  if (!listed.success) throw new Error("Could not list project networks: " + listed.stderr);
   const networks = listed.stdout
     .split(/\s+/)
     .filter((name) => name.startsWith("pegas-net-"));
+  const errors: string[] = [];
   for (const network of networks) {
-    await connectContainerToNetwork("pegas-gateway", network, "pegas-gateway");
+    const result = await attachGatewayToNetwork(network);
+    if (!result.success) errors.push(network + ": " + result.stderr);
   }
+  if (errors.length) throw new Error("Gateway network restoration failed: " + errors.join(", "));
 }
 
 export async function ensureGatewayContainer(gatewayDir: string): Promise<CommandResult> {
-  await ensureGatewayFiles(gatewayDir);
+  const settings = gatewayRuntimeSettings();
+  await ensureGatewayFiles(gatewayDir, settings);
 
+  if (settings.file) {
+    const caddyfile = await fs.readFile(path.join(gatewayDir, "Caddyfile"), "utf8");
+    const email = caddyfile.match(/^\s*email\s+(\S+)\s*$/m)?.[1];
+    if (email !== settings.acmeEmail && !/^\{\$PEGAS_ACME_EMAIL(?::[^}]+)?\}$/.test(email ?? "")) {
+      return { success: false, stdout: "", stderr: "Gateway Caddyfile ACME email differs from machine configuration. Set the global email directive to {$PEGAS_ACME_EMAIL} before applying." };
+    }
+  }
   const networkReady = await ensureDockerNetwork("pegas-network");
   if (!networkReady) {
     return { success: false, stdout: "", stderr: "Could not create or inspect the shared Docker network 'pegas-network'." };
@@ -272,12 +256,20 @@ export async function ensureGatewayContainer(gatewayDir: string): Promise<Comman
     return { success: false, stdout: "", stderr: `No Compose file found in shared Gateway directory: ${gatewayDir}` };
   }
 
-  const override = JSON.stringify({
+  const service = {
+    labels: { "pegas.gateway": "true", "pegas.gateway-dir": gatewayDir },
+    networks: { "pegas-network": { aliases: ["pegas-gateway"] } },
+  };
+  const override = settings.file ? [
+    "services:", "  caddy:",
+    "    labels: " + JSON.stringify(service.labels),
+    "    networks: " + JSON.stringify(service.networks),
+    "    environment: " + JSON.stringify({ PEGAS_ACME_EMAIL: settings.acmeEmail }),
+    "    ports: !override " + JSON.stringify(gatewayPorts(settings)),
+    "networks:", '  pegas-network: {external: true, name: "pegas-network"}',
+  ].join("\n") : JSON.stringify({
     services: {
-      caddy: {
-        labels: { "pegas.gateway": "true", "pegas.gateway-dir": gatewayDir },
-        networks: { "pegas-network": { aliases: ["pegas-gateway"] } },
-      },
+      caddy: service,
     },
     networks: {
       "pegas-network": { external: true, name: "pegas-network" },
@@ -301,7 +293,7 @@ export async function ensureGatewayContainer(gatewayDir: string): Promise<Comman
     const stdout = (error?.stdout || "").toString().trim();
     const stderr = (error?.stderr || error?.message || "Failed to start shared Gateway.").toString().trim();
     if (/port is already allocated|address already in use|failed to bind|bind: permission denied/i.test(stderr)) {
-      return { success: false, stdout, stderr: "Shared Caddy Gateway cannot bind host port 80 or 443. Free the conflicting port and retry. Docker reported: " + stderr };
+      return { success: false, stdout, stderr: "Shared Caddy Gateway cannot bind a configured host port. Free the conflicting port and retry. Docker reported: " + stderr };
     }
     return { success: false, stdout, stderr };
   }

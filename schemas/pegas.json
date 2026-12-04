@@ -243,11 +243,8 @@
       "type": "object"
     },
     "gatewayScenario": {
+      "examples": [{}],
       "type": "object",
-      "required": [
-        "httpPort",
-        "httpsPort"
-      ],
       "additionalProperties": false,
       "properties": {
         "httpPort": {
@@ -269,11 +266,11 @@
           ]
         },
         "admin": {
+          "const": false,
           "type": "boolean",
-          "description": "Включить admin-интерфейс Caddy (:2019) для сценария.",
+          "description": "Допустимо false: admin-интерфейс Caddy остаётся на loopback.",
           "examples": [
-            false,
-            true
+            false
           ]
         },
         "acmeEmail": {

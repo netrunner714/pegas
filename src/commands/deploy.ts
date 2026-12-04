@@ -1,3 +1,4 @@
+import { gatewayReport } from "../gateway-report.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import child_process from "node:child_process";
@@ -811,8 +812,10 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
         })
       : null;
 
+    const gateway = await gatewayReport();
     if (isJson) {
       console.log(JSON.stringify({
+        gateway,
         status: "valid",
         deployability: "not_fully_verified",
         checks,
@@ -828,6 +831,7 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
       }));
     } else {
       console.log(`\n🧪 Dry-run: сценарий '${env}' проекта '${projectName}' валиден (docker compose config -q прошёл).\n`);
+      console.log("   Gateway:", JSON.stringify(gateway));
       console.log(`   Compose-проект: ${composeProject}`);
       console.log(`   Docker-сервисы (поднимутся): ${dockerServices.length > 0 ? dockerServices.join(", ") : "—"}`);
       if (dockerServices.length > 0) {

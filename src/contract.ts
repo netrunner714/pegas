@@ -1,3 +1,4 @@
+import { gatewayRuntimeSettings } from "./gateway-settings.js";
 /**
  * Контракт Pegas v3: загрузка и валидация (docs/internal/rfc/RFC_CONTRACT_V3.md).
  * v2-парсер и харвесты удалены: обратной совместимости нет (major 3.0.0).
@@ -232,32 +233,22 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
   if (!contract.gateway || typeof contract.gateway !== "object" || Array.isArray(contract.gateway)) {
     add("gateway", "Обязательная карта конфигурации шлюза по сценариям.");
   } else {
+    let settings;
+    try { settings = gatewayRuntimeSettings(); } catch (error) { add("gateway", String(error)); return issues; }
     validateScenarioKeys(contract.gateway as Record<string, unknown>, "gateway", scenarios, add);
     for (const [scenario, gw] of Object.entries(contract.gateway as Record<string, any>)) {
-      if (!gw || typeof gw !== "object") {
+      if (!gw || typeof gw !== "object" || Array.isArray(gw)) {
         add(`gateway.${scenario}`, "Ожидался объект { httpPort, httpsPort, admin?, acmeEmail? }.");
         continue;
       }
-      if (typeof gw.httpPort !== "number" || gw.httpPort < 1 || gw.httpPort > 65535) {
-        add(`gateway.${scenario}.httpPort`, "Обязательное число 1–65535.");
-      } else {
-        const effectiveHttp = Number(process.env.PEGAS_GATEWAY_HTTP_PORT || 80);
-        if (gw.httpPort !== effectiveHttp) {
-          add(
-            `gateway.${scenario}.httpPort`,
-            `Порт принадлежит общему шлюзу машины: эффективное значение ${effectiveHttp}. Задайте PEGAS_GATEWAY_HTTP_PORT на хосте или приведите контракт к нему.`
-          );
+      for (const key of Object.keys(gw)) {
+        if (!GATEWAY_CONTRACT_FIELDS.some(field => field === key)) {
+          add(`gateway.${scenario}.${key}`, "Неизвестное поле конфигурации шлюза проекта.");
         }
       }
-      if (typeof gw.httpsPort !== "number" || gw.httpsPort < 1 || gw.httpsPort > 65535) {
-        add(`gateway.${scenario}.httpsPort`, "Обязательное число 1–65535.");
-      } else {
-        const effectiveHttps = Number(process.env.PEGAS_GATEWAY_HTTPS_PORT || 443);
-        if (gw.httpsPort !== effectiveHttps) {
-          add(
-            `gateway.${scenario}.httpsPort`,
-            `Порт принадлежит общему шлюзу машины: эффективное значение ${effectiveHttps}. Задайте PEGAS_GATEWAY_HTTPS_PORT на хосте или приведите контракт к нему.`
-          );
+      for (const key of ["httpPort", "httpsPort"] as const) {
+        if (gw[key] !== undefined && gw[key] !== settings[key]) {
+          add(`gateway.${scenario}.${key}`, `Порт принадлежит общему шлюзу машины: эффективное значение ${settings[key]}.`);
         }
       }
       if (gw.admin !== undefined) {

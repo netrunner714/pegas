@@ -299,14 +299,14 @@ async function runUnifiedE2E() {
     await fs.mkdir(pBrokenDir, { recursive: true });
 
     // Configure gateway Caddyfile with auto_https off to allow physical HTTP testing without Let's Encrypt
-    const testCaddyfile = `{\n    auto_https off\n    http_port 80\n    https_port 80\n}\n\nimport /etc/caddy/conf.d/*.caddy\n`;
+    const testCaddyfile = `{\n    email {$PEGAS_ACME_EMAIL:ops@example.com}\n    auto_https off\n    http_port 80\n    https_port 80\n}\n\nimport /etc/caddy/conf.d/*.caddy\n`;
     await fs.writeFile(path.join(gatewayDir, "Caddyfile"), testCaddyfile, "utf-8");
     await fs.mkdir(path.join(gatewayDir, "conf.d"), { recursive: true });
 
     const testCompose = `services:
   caddy:
     image: caddy:2-alpine
-    container_name: gateway-caddy
+    container_name: pegas-gateway
     restart: unless-stopped
     ports:
       - "80:80"
@@ -323,7 +323,6 @@ networks:
 `;
     await fs.writeFile(path.join(gatewayDir, "docker-compose.yml"), testCompose, "utf-8");
     await execAsync("docker", ["network", "create", "pegas-network"]).catch(() => {});
-    await execAsync("docker", ["rm", "-f", "gateway-caddy"]).catch(() => {});
     const startGwRes = await execAsync("docker", ["compose", "up", "-d"], { cwd: gatewayDir });
     if (startGwRes.code !== 0) {
       throw new Error(`Failed to initialize test gateway container: ${startGwRes.stderr}`);
@@ -386,6 +385,20 @@ networks:
     // Phase 5: ⚡ Physical HTTP Traffic & Isolation Assertions
     // =========================================================================
     logPhase(5, "Physical HTTP Traffic & Tenant Isolation (Real L7 Proxy Delivery)");
+
+    // Recreate from Alpha only. Both projects must still route in the HTTP probes below.
+    const gatewayId = () => execAsync("docker", ["compose", "ps", "-q", "caddy"], { cwd: gatewayDir });
+    const before = await gatewayId();
+    const machineConfig = path.join(mainSandboxDir, "gateway.json");
+    await fs.writeFile(machineConfig, JSON.stringify({
+      httpBind: "127.0.0.1", httpsBind: "127.0.0.1", publishUdp: false,
+    }));
+    process.env.PEGAS_GATEWAY_CONFIG = machineConfig;
+    const reconcile = await execAsync("node", [BIN_PATH, "connect", "-s", "production", "--gateway-dir", gatewayDir], { cwd: pAlphaDir });
+    const after = await gatewayId();
+    if (reconcile.code || !before.stdout.trim() || !after.stdout.trim() || before.stdout === after.stdout) {
+      throw new Error("Gateway recreation failed: " + reconcile.stderr);
+    }
 
     // Wait a brief moment for Caddy routing table to stabilize
     await new Promise((r) => setTimeout(r, 1000));

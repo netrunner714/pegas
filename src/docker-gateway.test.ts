@@ -54,6 +54,83 @@ describe("shared gateway container management", () => {
     execFileImpl = () => "";
   });
 
+  const profiles = [
+    { config: {}, ports: ["80:80", "443:443", "443:443/udp"] },
+    { config: { httpsBind: "127.0.0.1", httpsPort: 8443, publishUdp: false }, ports: ["80:80", "127.0.0.1:8443:443"] },
+    { config: { httpBind: "127.0.0.1", httpsBind: "127.0.0.1", httpPort: 8081, httpsPort: 8444, publishUdp: false }, ports: ["127.0.0.1:8081:80", "127.0.0.1:8444:443"] },
+  ];
+
+  for (const { config, ports } of profiles) {
+    it("replaces previous Compose publications with " + ports.join(", "), async () => {
+      const previous = process.env.PEGAS_GATEWAY_CONFIG;
+      try {
+        const file = path.join(gatewayDir, "machine.json");
+        fs.writeFileSync(file, JSON.stringify(config));
+        process.env.PEGAS_GATEWAY_CONFIG = file;
+        const base = "services:\n  caddy:\n    image: caddy\n    ports: [\"9999:443/udp\"]\n";
+        fs.writeFileSync(path.join(gatewayDir, "compose.yml"), base);
+        const res = await ensureGatewayContainer(gatewayDir);
+        expect(res.success).toBe(true);
+        const override = execFileSyncCalls[0].opts.input;
+        expect(override).toContain("ports: !override " + JSON.stringify(ports));
+        expect(fs.readFileSync(path.join(gatewayDir, "compose.yml"), "utf8")).toBe(base);
+        if (Bun.which("docker") && Bun.spawnSync(["docker", "compose", "version"]).exitCode === 0) {
+          const resolved = Bun.spawnSync(["docker", "compose", "-f", "compose.yml", "-f", "-", "config", "--format", "json"], {
+            cwd: gatewayDir, stdin: Buffer.from(override),
+          });
+          expect(resolved.exitCode).toBe(0);
+          const mappings = JSON.parse(resolved.stdout.toString()).services.caddy.ports;
+          expect(mappings.map((p: any) =>
+            (p.host_ip ? p.host_ip + ":" : "") + p.published + ":" + p.target + (p.protocol === "udp" ? "/udp" : "")
+          )).toEqual(ports);
+        }
+      } finally {
+        if (previous === undefined) delete process.env.PEGAS_GATEWAY_CONFIG;
+        else process.env.PEGAS_GATEWAY_CONFIG = previous;
+      }
+    });
+  }
+
+  it("compares actual host publications and ignores unbound UDP", async () => {
+    const previous = process.env.PEGAS_GATEWAY_CONFIG;
+    try {
+      const file = path.join(gatewayDir, "machine.json");
+      fs.writeFileSync(file, JSON.stringify({ httpsBind: "127.0.0.1", publishUdp: false }));
+      process.env.PEGAS_GATEWAY_CONFIG = file;
+      const { gatewayReport } = await import("./gateway-report.js");
+      const bindings = {
+        "80/tcp": [{ HostIp: "0.0.0.0", HostPort: "80" }, { HostIp: "::", HostPort: "80" }],
+        "443/tcp": [{ HostIp: "127.0.0.1", HostPort: "443" }],
+        "443/udp": null,
+      };
+      execFileImpl = () => JSON.stringify(bindings);
+      expect((await gatewayReport()).drift).toBe(false);
+      bindings["443/tcp"][0].HostIp = "0.0.0.0";
+      expect((await gatewayReport()).drift).toBe(true);
+      execFileImpl = () => { throw new Error("Docker unavailable"); };
+      expect((await gatewayReport()).drift).toBeNull();
+    } finally {
+      if (previous === undefined) delete process.env.PEGAS_GATEWAY_CONFIG;
+      else process.env.PEGAS_GATEWAY_CONFIG = previous;
+    }
+  });
+
+  it("attempts every network and reports the failed attachment", async () => {
+    const attempted: string[] = [];
+    execFileImpl = (_, args) => {
+      if (args[1] === "ls") return "pegas-net-a\npegas-net-b";
+      if (args[1] === "connect") {
+        attempted.push(args[4]);
+        if (args[4] === "pegas-net-a") throw new Error("network unavailable");
+      }
+      return "";
+    };
+    const res = await ensureGatewayContainer(gatewayDir);
+    expect(res.success).toBe(false);
+    expect(res.stderr).toContain("pegas-net-a: network unavailable");
+    expect(attempted).toEqual(["pegas-net-a", "pegas-net-b"]);
+  });
+
   it("starts the gateway with an inline override passed via stdin", async () => {
     fs.writeFileSync(path.join(gatewayDir, "compose.yml"), "services: {}\n");
     execFileImpl = (cmd, args) => {
@@ -162,7 +239,7 @@ describe("shared gateway container management", () => {
     };
     const res = await ensureGatewayContainer(gatewayDir);
     expect(res.success).toBe(false);
-    expect(res.stderr).toContain("Shared Caddy Gateway cannot bind host port 80 or 443");
+    expect(res.stderr).toContain("Shared Caddy Gateway cannot bind a configured host port");
   });
 
   it("retains the gateway while other pegas project containers exist (including stopped ones)", async () => {

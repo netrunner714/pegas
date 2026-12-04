@@ -1,3 +1,4 @@
+import { gatewayReport } from "../gateway-report.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getEnvironmentDomains, validatePegasContract, type ContractValidationIssue } from "../contract.js";
@@ -17,6 +18,7 @@ import {
  * контракт + secrets-паритет + git-гигиена. Ничего не пишет на диск.
  */
 export interface RepoAuditResult {
+  gateway?: Awaited<ReturnType<typeof gatewayReport>>;
   valid: boolean;
   hasErrors: boolean;
   hasWarnings: boolean;
@@ -267,12 +269,18 @@ export async function auditRepository(
     diagnostics.push(...diagnosticsFromErrors(secretsCheck.errors, DIAGNOSTIC_CODES.secretsInvalid, "secrets"));
   }
 
+  let gateway;
+  try {
+    gateway = await gatewayReport();
+    if (gateway.drift) warnings.push("Gateway published ports differ from machine settings");
+  } catch (error) { errors.push(String(error)); }
   const hasErrors = errors.length > 0;
   const hasWarnings = warnings.length > 0;
   const valid = !hasErrors;
 
   return {
     valid,
+    gateway,
     hasErrors,
     hasWarnings,
     projectRoot,
@@ -306,6 +314,7 @@ export async function handleCheck(options: CheckOptions = {}): Promise<void> {
     return;
   }
 
+  if (result.gateway) console.log("Gateway:", JSON.stringify(result.gateway));
   console.log(`\n🔍 Pegas Audit — ${result.projectRoot}\n`);
 
   // 1. Контракт
