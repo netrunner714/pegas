@@ -439,6 +439,8 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
               add(`${p}.to`, "Целевой сервис должен существовать и иметь runtime и port в этом сценарии.");
             } else if ((target.protocol?.[sc] && target.protocol[sc] !== "http") || classifySharedImage(target.image?.[sc])) {
               add(`${p}.to`, "Целевой сервис должен принимать HTTP; маршрутизация других протоколов не поддерживается.");
+            } else if (target.runtime[sc].driver === "bun" && sc !== "development") {
+              add(`${p}.to`, "Host-цель маршрута допускается только в development.");
             }
             const key = `${route.match}:${typeof route.path === "string" ? route.path.toLowerCase() : route.path}`;
             if (seen.has(key)) add(p, "Повторяющийся маршрут.");

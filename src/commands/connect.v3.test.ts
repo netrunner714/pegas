@@ -279,5 +279,7 @@ describe("маршруты по путям", () => {
     expect(output).toContain("reverse_proxy host.docker.internal:4000");
     expect(output).toContain("-development-redis:6379");
     expect(output).toContain("reverse_proxy host.docker.internal:3000");
+    await handleConnect({ cwd: dir, gatewayDir: gwDir, skipGatewayEnsure: true, skipReload: true, noExit: true });
+    expect(await fs.readFile(path.join(gwDir, "conf.d", "smoke-app-development.caddy"), "utf8")).toBe(output);
   });
 });
