@@ -258,7 +258,9 @@ export function parseCaddyProjectFile(content: string, filename: string): Parsed
 
     const meta = parseRouteMeta(block.leadingComments);
 
-    const proxyMatches = body.matchAll(/reverse_proxy\s+([^\s\n{}]+)/g);
+    const matches = [...body.matchAll(/reverse_proxy\s+([^\s\n{}]+)/g)];
+    // У маршрутов по пути последний reverse_proxy — fallback владельца домена.
+    const proxyMatches = body.includes("@pegas_path_") ? matches.slice(-1) : matches;
     for (const pm of proxyMatches) {
       const upstream = pm[1].trim();
       const allDomains = [...domainList];

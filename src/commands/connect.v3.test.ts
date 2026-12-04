@@ -262,3 +262,24 @@ async function captureJson(fn: () => Promise<void>): Promise<any> {
   }
   return JSON.parse(logs.find((l) => l.startsWith("{")) ?? "{}");
 }
+describe("маршруты по путям", () => {
+  it("разрешает host- и docker-цели и сохраняет fallback", async () => {
+    const dir = await tmpProject();
+    const c = JSON.parse(JSON.stringify(contract));
+    c.services.redis.image.development = "node:26";
+    c.services.web.routes = { development: [
+      { path: "/api", match: "prefix", to: "api" },
+      { path: "/assets", match: "exact", to: "redis" },
+    ] };
+    await fs.writeFile(path.join(dir, "pegas.json"), JSON.stringify(c));
+    const gwDir = path.join(dir, "gateway");
+    await handleConnect({ cwd: dir, gatewayDir: gwDir, skipGatewayEnsure: true, skipReload: true, noExit: true });
+    const output = await fs.readFile(path.join(gwDir, "conf.d", "smoke-app-development.caddy"), "utf8");
+    expect(output).toContain("path /api /api/*");
+    expect(output).toContain("reverse_proxy host.docker.internal:4000");
+    expect(output).toContain("-development-redis:6379");
+    expect(output).toContain("reverse_proxy host.docker.internal:3000");
+    await handleConnect({ cwd: dir, gatewayDir: gwDir, skipGatewayEnsure: true, skipReload: true, noExit: true });
+    expect(await fs.readFile(path.join(gwDir, "conf.d", "smoke-app-development.caddy"), "utf8")).toBe(output);
+  });
+});

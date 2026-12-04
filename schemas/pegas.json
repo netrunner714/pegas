@@ -718,7 +718,9 @@
         "egress": {
           "type": "object",
           "description": "Egress-прокси: HTTP-прокси с VLESS/Reality-выходом. Pegas генерирует Xray-конфиг из секрета, не публикует порт и отдаёт сервисам адрес через pegas://<имя>.",
-          "required": ["secret"],
+          "required": [
+            "secret"
+          ],
           "additionalProperties": false,
           "properties": {
             "secret": {
@@ -779,6 +781,41 @@
               }
             }
           ]
+        },
+        "routes": {
+          "type": "object",
+          "description": "Маршруты доменов сервиса по сценариям; fallback — сервис-владелец.",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "match",
+                "to"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "pattern": "^/(?:[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*)?$"
+                },
+                "match": {
+                  "enum": [
+                    "exact",
+                    "prefix"
+                  ]
+                },
+                "to": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]*$"
+                },
+                "stripPrefix": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
         }
       },
       "examples": [

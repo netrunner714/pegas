@@ -680,3 +680,27 @@ describe("issue #8: strategy обновления сервиса", () => {
     expect(validatePegasContract(c).some((i) => i.message.includes("один сервис"))).toBe(true);
   });
 });
+
+describe("маршруты по путям", () => {
+  it("принимает маршруты к сервису в каждом сценарии", () => {
+    const c = validContract();
+    c.services.api = { ...c.services.redis, image: { development: "node:26", stage: "node:26", production: "node:26" } };
+    c.services.web.routes = Object.fromEntries(c.scenarios.map((sc) => [sc, [{ path: "/api", match: "prefix", to: "api" }]]));
+    expect(validatePegasContract(c)).toEqual([]);
+  });
+
+  it("отклоняет отсутствующую цель, небезопасные пути и неоднозначные дубли", () => {
+    const c = validContract();
+    c.services.web.routes = {
+      development: [
+        { path: "/api", match: "prefix", to: "missing" },
+        { path: "/api", match: "prefix", to: "redis" },
+        { path: "/bad/{env.X}", match: "exact", to: "redis" },
+      ], stage: [], production: [],
+    };
+    const issues = validatePegasContract(c);
+    expect(issues.some((i) => i.path.endsWith(".to"))).toBe(true);
+    expect(issues.some((i) => i.message.includes("Повторяющийся"))).toBe(true);
+    expect(issues.some((i) => i.path.endsWith(".path"))).toBe(true);
+  });
+});
