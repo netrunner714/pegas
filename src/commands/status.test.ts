@@ -249,3 +249,18 @@ site.example.com {
     ).toBe("(internal)");
   });
 });
+
+describe("маршрут с путями", () => {
+  it("показывает fallback владельца домена вместо первой цели пути", () => {
+    const config = `web.example.com {
+      @pegas_path_0 path /api /api/*
+      route {
+        handle @pegas_path_0 { reverse_proxy api:4000 }
+        handle { reverse_proxy web:3000 }
+      }
+    }`;
+    const routes = parseCaddyProjectFile(config, "example-development.caddy");
+    expect(routes).toHaveLength(1);
+    expect(routes[0].upstream).toBe("web:3000");
+  });
+});

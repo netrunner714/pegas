@@ -42,7 +42,7 @@ const SHARED_TENANT_NAME_REGEX = /^[a-z_][a-z0-9_]*$/;
 
 /** Сценарные поля сервиса: каждое обязано быть картой по scenarios. */
 export const SCENARIO_FIELDS = [
-  "runtime", "image", "build", "command", "port", "ports", "domains", "protocol", "strategy",
+  "runtime", "image", "build", "command", "port", "ports", "domains", "routes", "protocol", "strategy",
   "publicHost", "volumes", "dependsOn", "healthcheck", "cors",
   "scope", "shared", "networkAliases", "backup",
 ] as const;
@@ -399,6 +399,53 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
       // domains: только HTTP + только с портом + не при host-драйвере
       const domains = (svc.domains as ScenarioMap<string[]> | undefined)?.[sc];
       const domainList = domains;
+      const routes = svc.routes?.[sc];
+      if (routes !== undefined) {
+        const routePath = `${base}.routes.${sc}`;
+        if (!Array.isArray(routes)) {
+          add(routePath, "Маршруты — массив объектов { path, match, to, stripPrefix? }.");
+        } else {
+          if (routes.length && (!Array.isArray(domains) || domains.length === 0)) {
+            add(routePath, "Маршруты требуют домен у сервиса-владельца.");
+          }
+          if (routes.length && Array.isArray(domains)) {
+            for (const [otherName, other] of Object.entries(services)) {
+              if (otherName === name || !other || typeof other !== "object") continue;
+              const otherDomains = other.domains?.[sc];
+              if (!Array.isArray(otherDomains)) continue;
+              const conflicts = domains.filter((d) => typeof d === "string" && otherDomains.some((o) => typeof o === "string" && normalizeDomain(o) === normalizeDomain(d)));
+              if (conflicts.length) add(routePath, `Домены ${conflicts.join(", ")} также принадлежат сервису ${otherName}.`);
+            }
+          }
+          const seen = new Set<string>();
+          for (const [index, route] of routes.entries()) {
+            const p = `${routePath}[${index}]`;
+            if (!route || typeof route !== "object" || Array.isArray(route)) {
+              add(p, "Маршрут должен быть объектом.");
+              continue;
+            }
+            for (const key of Object.keys(route)) {
+              if (!["path", "match", "to", "stripPrefix"].includes(key)) add(`${p}.${key}`, "Неизвестное поле маршрута.");
+            }
+            const validPath = typeof route.path === "string" && /^\/(?:[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*)?$/.test(route.path)
+              && !route.path.split("/").some((part) => part === "." || part === "..");
+            if (!validPath) add(`${p}.path`, "Путь должен начинаться с / и содержать только безопасные сегменты без завершающего /.");
+            if (route.match !== "exact" && route.match !== "prefix") add(`${p}.match`, 'Ожидается "exact" или "prefix".');
+            if (route.match === "prefix" && route.path === "/") add(`${p}.path`, "Корневой prefix поглощает fallback.");
+            if (route.stripPrefix !== undefined && typeof route.stripPrefix !== "boolean") add(`${p}.stripPrefix`, "Ожидается boolean.");
+            if (route.stripPrefix && route.match !== "prefix") add(`${p}.stripPrefix`, "Удаление префикса допустимо только для prefix.");
+            const target = typeof route.to === "string" && Object.hasOwn(services, route.to) ? services[route.to] : undefined;
+            if (!target || typeof target !== "object" || !target.runtime?.[sc] || !Number.isInteger(target.port?.[sc]) || target.port![sc] < 1 || target.port![sc] > 65535) {
+              add(`${p}.to`, "Целевой сервис должен существовать и иметь runtime и port в этом сценарии.");
+            } else if ((target.protocol?.[sc] && target.protocol[sc] !== "http") || classifySharedImage(target.image?.[sc])) {
+              add(`${p}.to`, "Целевой сервис должен принимать HTTP; маршрутизация других протоколов не поддерживается.");
+            }
+            const key = `${route.match}:${typeof route.path === "string" ? route.path.toLowerCase() : route.path}`;
+            if (seen.has(key)) add(p, "Повторяющийся маршрут.");
+            seen.add(key);
+          }
+        }
+      }
       if (domains !== undefined && Array.isArray(domains) && domains.length > 0) {
         if (isHost && sc !== "development") {
           add(`${prefix} domains`, "Домены при driver: \"bun\" разрешены только в development (dev-маршруты connect); в не-dev сценариях host-сервис не маршрутизируется.");

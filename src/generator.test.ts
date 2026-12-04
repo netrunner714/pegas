@@ -160,3 +160,16 @@ describe("Caddyfile snippet generator", () => {
     expect(regex).not.toContain("(.*)");
   });
 });
+describe("маршруты по путям", () => {
+  it("упорядочивает правила по длине и отдаёт exact перед prefix", () => {
+    const snippet = generateCaddyfileSnippet({ domain: "app.example.com", upstream: "web:3000", pathRoutes: [
+      { path: "/api", match: "prefix", to: "api", upstream: "api:4000" },
+      { path: "/api", match: "exact", to: "web", upstream: "web:3000" },
+      { path: "/api/admin", match: "prefix", to: "admin", upstream: "admin:5000", stripPrefix: true },
+    ] });
+    expect(snippet.indexOf("path /api/admin /api/admin/*")).toBeLessThan(snippet.indexOf("path /api\n"));
+    expect(snippet.indexOf("path /api\n")).toBeLessThan(snippet.indexOf("path /api /api/*"));
+    expect(snippet).toContain("uri strip_prefix /api/admin");
+    expect(snippet).toContain("reverse_proxy web:3000");
+  });
+});

@@ -133,6 +133,13 @@ async function handleConnectUnlocked(options: ConnectOptions = {}): Promise<void
   const snippets: string[] = [];
   const registeredUrls: { service: string; url: string; upstream: string }[] = [];
   const seenDomains = new Set<string>();
+  const serviceUpstream = (name: string): string => {
+    const service = contract.services[name];
+    const port = service.port![scenario];
+    if (service.runtime[scenario].driver === "bun") return `host.docker.internal:${port}`;
+    const shared = service.scope?.[scenario] === "shared" ? classifySharedImage(service.image?.[scenario]) : null;
+    return shared ? `${sharedPoolName(shared, scenario)}:${port}` : `${runtimeId}-${scenario}-${name}:${port}`;
+  };
 
   // Collect all domains declared in development for this project to configure CORS
   const allProjectDomains: string[] = [];
@@ -165,14 +172,7 @@ async function handleConnectUnlocked(options: ConnectOptions = {}): Promise<void
       if (!options.noExit) process.exit(1);
       return;
     }
-    const sharedProfile = serviceConfig.scope?.[scenario] === "shared"
-      ? classifySharedImage(serviceConfig.image?.[scenario])
-      : null;
-    const upstream = driver === "bun"
-      ? `host.docker.internal:${servicePort}`
-      : sharedProfile
-        ? `${sharedPoolName(sharedProfile, scenario)}:${servicePort}`
-        : `${runtimeId}-${scenario}-${serviceName}:${servicePort}`;
+    const upstream = serviceUpstream(serviceName);
 
     // cors — сценарная карта boolean | string[] | CorsConfig. Объект несёт
     // явную policy (credentials и др.); connect не имеет права схлопывать её в true.
@@ -193,6 +193,7 @@ async function handleConnectUnlocked(options: ConnectOptions = {}): Promise<void
         generateCaddyfileSnippet({
           domain: normDomain,
           upstream,
+          pathRoutes: serviceConfig.routes?.[scenario]?.map((route) => ({ ...route, upstream: serviceUpstream(route.to) })),
           // Если www уже объявлен отдельным доменом, не генерируем второй
           // www-блок с redir: иначе Caddy падает на ambiguous site definition.
           noWww: envDomains.some((d) => normalizeDomain(d) === `www.${normDomain}`),

@@ -133,6 +133,14 @@ export interface ServiceEgress {
   secret: string;
 }
 
+/** Маршрут относительно доменов сервиса; fallback остаётся за самим сервисом. */
+export interface ServicePathRoute {
+  path: string;
+  match: "exact" | "prefix";
+  to: string;
+  stripPrefix?: boolean;
+}
+
 export interface ServiceContract {
   /** Драйвер запуска по сценариям. Единственное поле рантайма; "up"-поля нет. */
   runtime: ScenarioMap<ServiceRuntime>;
@@ -148,6 +156,8 @@ export interface ServiceContract {
   ports?: ScenarioMap<string[]>;
   /** HTTP-домены через шлюз (сценарная карта; только для web-сервисов). */
   domains?: ScenarioMap<string[]>;
+  /** Маршруты доменов сервиса по сценариям. */
+  routes?: ScenarioMap<ServicePathRoute[]>;
   /** Публичное DNS-имя TCP-сервиса (сценарная карта; требует непустого ports вне dev). */
   publicHost?: ScenarioMap<string>;
   /** Named-тома (сценарная карта). */
@@ -271,6 +281,7 @@ export interface RouteSnippetOptions {
   noWww?: boolean;
   security?: boolean;
   routes?: Record<string, string | { to: string; websocket?: boolean }>;
+  pathRoutes?: Array<ServicePathRoute & { upstream: string }>;
   cors?: boolean | string[] | import("./types.js").CorsConfig;
   corsOrigins?: string[];
   /** ACME email проекта: site-level issuer acme (issue #6). */

@@ -99,6 +99,7 @@ export function generateCaddyfileSnippet(options: RouteSnippetOptions): string {
     noWww = false,
     security = true,
     routes,
+    pathRoutes,
     cors,
     corsOrigins,
     acmeEmail,
@@ -107,6 +108,33 @@ export function generateCaddyfileSnippet(options: RouteSnippetOptions): string {
   } = options;
 
   const lines: string[] = [];
+
+  const appendPathRoutes = (fallback: string, corsHeaders: string[], corsHeaderDown: string[]) => {
+    const sorted = [...(pathRoutes ?? [])].sort((a, b) =>
+      b.path.length - a.path.length || (a.match === b.match ? 0 : a.match === "exact" ? -1 : 1),
+    );
+    for (const [i, rule] of sorted.entries()) {
+      const matcher = rule.match === "prefix" ? `${rule.path} ${rule.path}/*` : rule.path;
+      lines.push(`    @pegas_path_${i} path ${matcher}`);
+    }
+    lines.push("    route {");
+    for (const [i, rule] of sorted.entries()) {
+      lines.push(`        handle @pegas_path_${i} {`);
+      lines.push(...corsHeaders.map((line) => `            ${line}`));
+      if (rule.stripPrefix) lines.push(`            uri strip_prefix ${rule.path}`);
+      lines.push(`            reverse_proxy ${rule.upstream} {`);
+      lines.push(...corsHeaderDown.map((line) => `                ${line}`));
+      lines.push("            }");
+      lines.push("        }");
+    }
+    lines.push("        handle {");
+    lines.push(...corsHeaders.map((line) => `            ${line}`));
+    lines.push(`            reverse_proxy ${fallback} {`);
+    lines.push(...corsHeaderDown.map((line) => `                ${line}`));
+    lines.push("            }");
+    lines.push("        }");
+    lines.push("    }");
+  };
 
   // WWW -> Root redirect (only for 2nd-level domains if noWww is false)
   if (!noWww && !isSubdomainOrIp(domain)) {
@@ -197,39 +225,52 @@ export function generateCaddyfileSnippet(options: RouteSnippetOptions): string {
       `            header_down -Access-Control-Expose-Headers`,
     ].join("\n");
 
-    if (routes && Object.keys(routes).length > 0) {
-      for (const [pathPrefix, target] of Object.entries(routes)) {
-        const targetUpstream = typeof target === "string" ? target : target.to;
-        lines.push(`    handle ${pathPrefix} {`);
-        lines.push(`        header @cors_origin Access-Control-Allow-Origin "{header.Origin}"`);
-        lines.push(`        header @cors_origin Vary "Origin"`);
-        if (credentials) {
-          lines.push(`        header @cors_origin Access-Control-Allow-Credentials "true"`);
+    if (pathRoutes?.length) {
+      const headers = [
+        'header @cors_origin Access-Control-Allow-Origin "{header.Origin}"',
+        'header @cors_origin Vary "Origin"',
+      ];
+      if (credentials) headers.push('header @cors_origin Access-Control-Allow-Credentials "true"');
+      if (exposeHeaders?.length) headers.push(`header @cors_origin Access-Control-Expose-Headers "${exposeHeaders.join(", ")}"`);
+      appendPathRoutes(upstream || "app:3000", headers, corsHeaderDown.trim().split("\n").map((line) => line.trim()));
+    } else {
+      if (routes && Object.keys(routes).length > 0) {
+        for (const [pathPrefix, target] of Object.entries(routes)) {
+          const targetUpstream = typeof target === "string" ? target : target.to;
+          lines.push(`    handle ${pathPrefix} {`);
+          lines.push(`        header @cors_origin Access-Control-Allow-Origin "{header.Origin}"`);
+          lines.push(`        header @cors_origin Vary "Origin"`);
+          if (credentials) {
+            lines.push(`        header @cors_origin Access-Control-Allow-Credentials "true"`);
+          }
+          if (exposeHeaders && exposeHeaders.length > 0) {
+            lines.push(`        header @cors_origin Access-Control-Expose-Headers "${exposeHeaders.join(", ")}"`);
+          }
+          lines.push(`        reverse_proxy ${targetUpstream} {`);
+          lines.push(corsHeaderDown);
+          lines.push(`        }`);
+          lines.push(`    }`);
+          lines.push(``);
         }
-        if (exposeHeaders && exposeHeaders.length > 0) {
-          lines.push(`        header @cors_origin Access-Control-Expose-Headers "${exposeHeaders.join(", ")}"`);
-        }
-        lines.push(`        reverse_proxy ${targetUpstream} {`);
-        lines.push(corsHeaderDown);
-        lines.push(`        }`);
-        lines.push(`    }`);
-        lines.push(``);
       }
-    }
 
-    lines.push(`    handle {`);
-    lines.push(`        header @cors_origin Access-Control-Allow-Origin "{header.Origin}"`);
-    lines.push(`        header @cors_origin Vary "Origin"`);
-    if (credentials) {
-      lines.push(`        header @cors_origin Access-Control-Allow-Credentials "true"`);
+      lines.push(`    handle {`);
+      lines.push(`        header @cors_origin Access-Control-Allow-Origin "{header.Origin}"`);
+      lines.push(`        header @cors_origin Vary "Origin"`);
+      if (credentials) {
+        lines.push(`        header @cors_origin Access-Control-Allow-Credentials "true"`);
+      }
+      if (exposeHeaders && exposeHeaders.length > 0) {
+        lines.push(`        header @cors_origin Access-Control-Expose-Headers "${exposeHeaders.join(", ")}"`);
+      }
+      lines.push(`        reverse_proxy ${upstream || "app:3000"} {`);
+      lines.push(corsHeaderDown);
+      lines.push(`        }`);
+      lines.push(`    }`);
     }
-    if (exposeHeaders && exposeHeaders.length > 0) {
-      lines.push(`        header @cors_origin Access-Control-Expose-Headers "${exposeHeaders.join(", ")}"`);
-    }
-    lines.push(`        reverse_proxy ${upstream || "app:3000"} {`);
-    lines.push(corsHeaderDown);
-    lines.push(`        }`);
-    lines.push(`    }`);
+  } else if (pathRoutes?.length) {
+    lines.push("    encode gzip zstd");
+    appendPathRoutes(upstream || "app:80", [], []);
   } else if (routes && Object.keys(routes).length > 0) {
     lines.push(`    encode gzip zstd`);
     lines.push(``);
