@@ -1,3 +1,4 @@
+import { gatewayRuntimeSettings } from "../gateway-settings.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import fsPromises from "node:fs/promises";
@@ -130,6 +131,7 @@ async function handleConnectUnlocked(options: ConnectOptions = {}): Promise<void
   }
 
   // 2. Generate Caddy routes pointing to host.docker.internal:<port>
+  const gatewaySettings = gatewayRuntimeSettings();
   const snippets: string[] = [];
   const registeredUrls: { service: string; url: string; upstream: string }[] = [];
   const seenDomains = new Set<string>();
@@ -200,7 +202,7 @@ async function handleConnectUnlocked(options: ConnectOptions = {}): Promise<void
           cors: isCorsEnabled ? (corsValue ?? true) : false,
           corsOrigins: allProjectDomains,
           // issue #6: ACME email проекта — из gateway-карты сценария.
-          acmeEmail: contract.gateway?.[scenario]?.acmeEmail,
+          acmeEmail: gatewaySettings.profile ? gatewaySettings.acmeEmail : contract.gateway?.[scenario]?.acmeEmail,
           // issue #12: localhost доверяем только в development.
           allowLocalhost: scenario === "development",
           // issue #30: метаданные маршрута. Владелец — connect для всех драйверов:

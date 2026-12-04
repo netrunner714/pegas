@@ -1,3 +1,4 @@
+import { gatewayReport } from "../gateway-report.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getEnvironmentDomains, validatePegasContract, type ContractValidationIssue } from "../contract.js";
@@ -298,8 +299,9 @@ export async function handleCheck(options: CheckOptions = {}): Promise<void> {
 
   const result = await auditRepository(cwd, { ci: options.ci });
 
+  const gateway = result.contractIssues.some(issue => issue.path === "gateway") ? null : await gatewayReport();
   if (isJson) {
-    console.log(JSON.stringify(result, null, 2));
+    console.log(JSON.stringify({ ...result, gateway }, null, 2));
     if (!result.valid && !options.noExit) {
       process.exit(1);
     }
@@ -307,6 +309,7 @@ export async function handleCheck(options: CheckOptions = {}): Promise<void> {
   }
 
   console.log(`\n🔍 Pegas Audit — ${result.projectRoot}\n`);
+  if (gateway) console.log(`  Gateway: ${JSON.stringify(gateway)}`);
 
   // 1. Контракт
   if (result.contractExists && result.contractIssues.length === 0) {

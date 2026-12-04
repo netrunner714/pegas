@@ -6,6 +6,16 @@
 
 ## Команды
 
+### `pegas gateway apply [--gateway-dir <path>]`
+
+Apply machine gateway settings and restore project network connections
+
+Примеры:
+
+```bash
+pegas gateway apply
+```
+
 ### `pegas init [options]`
 
 Скаффолдер Pegas: маркерный блок AGENTS.md, .pegas/ и записи .gitignore. Контракт pegas.json НЕ создаётся — его пишут руками рядом с проектом

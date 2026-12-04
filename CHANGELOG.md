@@ -5,6 +5,13 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [Unreleased]
+
+### Added
+
+- Машинный профиль `gateway.json` задаёт адреса и порты HTTP/HTTPS, публикацию UDP и ACME email. `pegas gateway apply` применяет настройки и восстанавливает сети проектов после пересоздания шлюза (#40).
+- `pegas check`, `pegas status` и план деплоя показывают настройки и расхождения с публикациями Docker. Проектные команды сохраняют публикации существующего шлюза.
+
 ## [5.3.0] — 2026-12-05
 
 ### Added

@@ -64,6 +64,7 @@ describe("shared gateway container management", () => {
     expect(res.success).toBe(true);
     const upCall = execFileSyncCalls.find((c) => c.args[0] === "compose" && c.args.includes("up"));
     expect(upCall).toBeDefined();
+    expect(upCall!.args).toContain("--no-recreate");
     const override = String(upCall!.opts.input);
     expect(override).toContain("pegas.gateway");
     expect(override).toContain("pegas-gateway");
@@ -110,6 +111,67 @@ describe("shared gateway container management", () => {
       if (prevHttps === undefined) delete process.env.PEGAS_GATEWAY_HTTPS_PORT; else process.env.PEGAS_GATEWAY_HTTPS_PORT = prevHttps;
       if (prevEmail === undefined) delete process.env.PEGAS_ACME_EMAIL; else process.env.PEGAS_ACME_EMAIL = prevEmail;
     }
+  });
+
+  it.each([
+    [{}, ["80:80", "443:443", "443:443/udp"]],
+    [{ httpsBind: "127.0.0.1", httpsPort: 8443, publishUdp: false }, ["80:80", "127.0.0.1:8443:443"]],
+    [{ httpBind: "127.0.0.1", httpPort: 8081, httpsBind: "127.0.0.1", httpsPort: 8444, publishUdp: false },
+      ["127.0.0.1:8081:80", "127.0.0.1:8444:443"]],
+  ] as const)("replaces existing host publications for machine profile %j", async (profile, expected) => {
+    const previous = process.env.PEGAS_HOME;
+    process.env.PEGAS_HOME = gatewayDir;
+    try {
+      fs.writeFileSync(path.join(gatewayDir, "gateway.json"), JSON.stringify(profile));
+      fs.writeFileSync(path.join(gatewayDir, "compose.yml"), "services:\n  caddy:\n    image: caddy\n    ports: [\"443:443/udp\"]\n");
+      const result = await ensureGatewayContainer(gatewayDir, true);
+      expect(result.success).toBe(true);
+      const call = execFileSyncCalls.at(-1)!;
+      expect(call.args).toContain("--force-recreate");
+      expect(call.opts.input).toContain("ports: !override " + JSON.stringify(expected));
+    } finally {
+      if (previous === undefined) delete process.env.PEGAS_HOME;
+      else process.env.PEGAS_HOME = previous;
+    }
+  });
+
+  it("distinguishes an exposed UDP port from a host publication", async () => {
+    const { gatewayReport } = await import("./gateway-report.js");
+    const previous = process.env.PEGAS_HOME;
+    process.env.PEGAS_HOME = gatewayDir;
+    try {
+      fs.writeFileSync(path.join(gatewayDir, "gateway.json"), JSON.stringify({ httpsBind: "127.0.0.1", publishUdp: false }));
+      const bindings = {
+        "80/tcp": [{ HostIp: "0.0.0.0", HostPort: "80" }],
+        "443/tcp": [{ HostIp: "127.0.0.1", HostPort: "443" }],
+        "443/udp": null,
+      };
+      execFileImpl = () => JSON.stringify(bindings);
+      expect((await gatewayReport()).portDrift).toBe(false);
+      bindings["443/tcp"][0].HostIp = "0.0.0.0";
+      expect((await gatewayReport()).portDrift).toBe(true);
+      execFileImpl = () => { throw new Error("daemon unavailable"); };
+      expect((await gatewayReport()).portDrift).toBeNull();
+    } finally {
+      if (previous === undefined) delete process.env.PEGAS_HOME;
+      else process.env.PEGAS_HOME = previous;
+    }
+  });
+
+  it("reports failed attachments while still restoring remaining networks", async () => {
+    const attempted: string[] = [];
+    execFileImpl = (_, args) => {
+      if (args[1] === "ls") return "pegas-net-a\npegas-net-b";
+      if (args[1] === "connect") {
+        attempted.push(args.at(-2)!);
+        if (attempted.length === 1) throw new Error("access denied");
+      }
+      return "";
+    };
+    const result = await ensureGatewayContainer(gatewayDir);
+    expect(result.success).toBe(false);
+    expect(result.stderr).toContain("pegas-net-a: access denied");
+    expect(attempted).toEqual(["pegas-net-a", "pegas-net-b"]);
   });
 
   it("issue #13: образ шлюза закреплён по версии, а не плавающим тегом", async () => {
@@ -162,7 +224,7 @@ describe("shared gateway container management", () => {
     };
     const res = await ensureGatewayContainer(gatewayDir);
     expect(res.success).toBe(false);
-    expect(res.stderr).toContain("Shared Caddy Gateway cannot bind host port 80 or 443");
+    expect(res.stderr).toContain("Shared Caddy Gateway cannot bind host ports (configured: 80:80, 443:443");
   });
 
   it("retains the gateway while other pegas project containers exist (including stopped ones)", async () => {
