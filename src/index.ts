@@ -13,6 +13,7 @@ import { handleConnect } from "./commands/connect.js";
 import { handleInit } from "./commands/init.js";
 import { handleDisconnect } from "./commands/disconnect.js";
 import { handleGenerateTypes } from "./commands/generate-types.js";
+import { handleRun } from "./commands/run.js";
 
 import { VERSION } from "./version.js";
 import { generateHelpText, getParseArgsOptions } from "./help.js";
@@ -159,6 +160,17 @@ export async function main(argv = process.argv.slice(2), options: MainOptions = 
         json: values.json as boolean | undefined,
         ...(options.noExit !== undefined ? { noExit: options.noExit } : {}),
       });
+      break;
+    }
+
+    case "run": {
+      const code = await handleRun({
+        cwd: values.cwd as string | undefined,
+        scenario: (values.scenario as string | undefined) || (values.env as string | undefined),
+        service: positionals[1],
+        command: doubleDashIdx < 0 ? [] : argv.slice(doubleDashIdx + 1),
+      });
+      if (code !== 0 && !options.noExit) process.exitCode = code;
       break;
     }
 

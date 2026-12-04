@@ -134,6 +134,16 @@ export const COMMANDS: CliCommandDef[] = [
     examples: ["$ pegas connect", "$ pegas connect -s stage", "$ pegas connect -s production --dry-run"],
   },
   {
+    name: "run",
+    summary: "Run one host service with its Pegas context, config and declared secrets",
+    usage: "run <service> -s <scenario> -- <command> [args...]",
+    options: [
+      { name: "scenario", type: "string", short: "s", placeholder: "<name>", description: "Target scenario (default: development)" },
+      { name: "cwd", type: "string", placeholder: "<path>", description: "Project directory" },
+    ],
+    examples: ["$ pegas run api -s development -- bun run dev"],
+  },
+  {
     name: "disconnect",
     summary: "Remove the route file of a scenario and stop the gateway if unused",
     usage: "disconnect -s <scenario> [options]",

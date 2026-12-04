@@ -147,6 +147,7 @@ pegas deploy -s production
 | `pegas init` | Сгенерировать/обновить артефакты пегаса в репо (AGENTS-блок, .pegas/, .gitignore) |
 | `pegas check` | Рид-онли аудит: контракт, секреты, git-гигиена, свежесть артефактов |
 | `pegas connect -s <scenario>` | Объявить маршруты всех сервисов сценария в шлюзе |
+| `pegas run <service> -s <scenario> -- <command> [args...]` | Запустить host-сервис с его контекстом, конфигурацией и секретами |
 | `pegas disconnect -s <scenario>` | Снять маршруты сценария |
 | `pegas deploy -s <scenario>` | Поднять docker-сервисы сценария (без маршрутов) |
 | `pegas down [--env <scenario>]` | Остановить контейнеры; маршруты connect сохраняются |

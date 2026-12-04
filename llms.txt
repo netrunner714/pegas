@@ -33,6 +33,7 @@
 - `npx @netrunner714/pegas update [options]` (--latest, --cwd) — Update local @netrunner714/pegas dependency in the current project.
 - `npx pegas upgrade [options]` (--latest) — Upgrade the globally installed Pegas CLI on this machine (bun add -g / npm install -g).
 - `npx pegas connect` (-s, --cwd, --dry-run) — Register all services of a scenario in the shared gateway (host and docker drivers).
+- `npx pegas run <service> -s <scenario> -- <command> [args...]` (-s, --cwd) — Run one host service with its Pegas context, config and declared secrets.
 - `npx pegas disconnect` (-s, --cwd) — Remove the route file of a scenario and stop the gateway if unused.
 - `npx pegas logs -f` (-e, -f, -n, --cwd) — Stream or view container logs for development, stage, and production environments.
 - `npx pegas logs production` (-e, -f, -n, --cwd) — Stream or view container logs for development, stage, and production environments.
