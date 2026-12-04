@@ -5,6 +5,14 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [5.3.0] — 2026-12-05
+
+### Added
+
+- Runtime SDK: `egressFetch()` и `egressProxyUrl()` (issue #38). Адрес берётся из `EGRESS_PROXY_URL` в `services.<сервис>.env` контракта; `direct`/`none`/`off` или отсутствие значения — прямой ход, остальное обязано быть http(s) URL прокси.
+- На Node 26 запросы идут через undici ProxyAgent: проверены обычные запросы, HTTPS, стриминг, отмена и ошибка недоступного прокси без скрытого переключения на direct. На Bun заданный прокси — ошибка запуска (fail closed). В proxy-режиме Next.js-опции `cache`/`next` отбрасываются явно.
+- Пакет получил первую runtime-зависимость — `undici` для `egressFetch`; CLI (`dist/index.js`) её не использует, `dist/runtime.js` подключает её как внешнюю зависимость.
+
 ## [5.2.0] — 2026-12-04
 
 ### Added

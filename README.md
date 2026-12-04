@@ -219,6 +219,22 @@ healthcheck процесса:
 `ws`, `grpc`) и ключи берутся из ссылки. Порт наружу не публикуется, `build`, `ports` и
 `scope: "shared"` для egress запрещены.
 
+### Подключение приложения: `egressFetch`
+
+Адрес прокси задаётся несекретным конфигом `EGRESS_PROXY_URL` из `services.<сервис>.env` контракта: `direct` в development, `pegas://egress` в stage и production.
+
+```ts
+import { egressFetch } from "@netrunner714/pegas/runtime";
+
+const res = await egressFetch("https://api.telegram.org/bot<token>/sendMessage", { method: "POST" });
+```
+
+- `direct`, `none`, `off` (без учёта регистра) или отсутствие значения — обычный global fetch, init передаётся как есть.
+- Заданный http(s) URL на Node 26 — undici ProxyAgent; недоступный прокси даёт ошибку запроса, скрытого переключения на direct нет.
+- Заданный URL на Bun — ошибка запуска (fail closed): Bun 1.4.4 не применяет proxy и ходит напрямую.
+- В proxy-режиме Next.js-опции `cache` и `next` отбрасываются: undici их не принимает, кэширование и теги Next в этом режиме не действуют.
+- Маршрутизируется только то, что вызвано через `egressFetch`; другие HTTP-клиенты и SDK маршрут не получают. Адрес прокси не логируется.
+
 ---
 
 ## Для ИИ-агентов

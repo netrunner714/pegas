@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { cookieRootDomainOf } from "./public-suffix.js";
+import { ProxyAgent, fetch as undiciFetch, type Dispatcher } from "undici";
 
 /** Контекст одного сервиса сценария (см. buildSdkContext в runtime-compose). */
 export interface SdkServiceInfo {
@@ -53,10 +54,12 @@ export interface CurrentService {
 }
 
 let cached: SdkContext | undefined;
+let egressDispatcher: { proxyUrl: string; dispatcher: Dispatcher } | undefined;
 
 /** Сброс кэша (только для тестов: контекст инжектится один раз за жизнь процесса). */
 export function _resetForTests(): void {
   cached = undefined;
+  egressDispatcher = undefined;
 }
 
 /** Ошибка запуска SDK вне pegas-оркестрации — с инструкцией, что делать. */
@@ -238,4 +241,50 @@ export function config(name: string): string {
     );
   }
   return value;
+}
+
+/**
+ * Исходящий прокси (issue #38): адрес задаётся несекретным конфигом
+ * EGRESS_PROXY_URL из services.<сервис>.env контракта. Значения
+ * direct/none/off (без учёта регистра) и отсутствие значения — прямой ход.
+ * Любое другое значение обязано быть http(s) URL прокси; невалидное значение
+ * — PegasRuntimeError без самого значения в тексте (в URL могут быть реквизиты).
+ */
+export function egressProxyUrl(): string | undefined {
+  const raw = optionalConfig("EGRESS_PROXY_URL")?.trim();
+  if (!raw) return undefined;
+  if (["direct", "none", "off"].includes(raw.toLowerCase())) return undefined;
+  let parsed: URL;
+  try { parsed = new URL(raw); } catch { throw new PegasRuntimeError("EGRESS_PROXY_URL задан некорректно: ожидается direct или http(s) URL egress-прокси из pegas.json."); }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new PegasRuntimeError("EGRESS_PROXY_URL: поддерживаются только http(s) прокси; значение из pegas.json не подходит.");
+  return raw;
+}
+
+/**
+ * fetch через egress-прокси Pegas (issue #38). Семантика:
+ * - direct (нет EGRESS_PROXY_URL или direct/none/off): обычный global fetch,
+ *   init передаётся как есть, включая Next.js cache/next;
+ * - proxy на Node 26: undici ProxyAgent через dispatcher; недоступный прокси —
+ *   ошибка запроса, скрытого переключения на direct нет;
+ * - proxy на Bun: PegasRuntimeError (fail closed) — нативные proxy/dispatcher
+ *   Bun 1.4.4 прокси не применяют и молча ходят напрямую, гарантировать
+ *   маршрутизацию нельзя;
+ * - Next.js-опции cache/next в proxy-режиме отбрасываются явно: undici их не
+ *   принимает, кэширование/теги Next в этом режиме не действуют;
+ * - адрес прокси нигде не логируется. Охват — только вызовы egressFetch:
+ *   прочие HTTP-клиенты и SDK этот маршрут не получают автоматически.
+ */
+export async function egressFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
+  const proxyUrl = egressProxyUrl();
+  if (!proxyUrl) return fetch(input, init);
+  if (typeof (globalThis as { Bun?: unknown }).Bun !== "undefined") {
+    throw new PegasRuntimeError("EGRESS_PROXY_URL задан, но рантайм Bun не гарантирует ход через прокси (proxy/dispatcher игнорируются, запрос ушёл бы напрямую). Запустите этот код на Node 26 или отключите egress значением direct в pegas.json.");
+  }
+  if (!egressDispatcher || egressDispatcher.proxyUrl !== proxyUrl) {
+    egressDispatcher = { proxyUrl, dispatcher: new ProxyAgent(proxyUrl) };
+  }
+  const { cache, next, ...rest } = init as RequestInit & { next?: unknown };
+  void cache; void next;
+  const undiciInit = { ...rest, dispatcher: egressDispatcher.dispatcher } as unknown as Parameters<typeof undiciFetch>[1];
+  return undiciFetch(input as string, undiciInit) as unknown as Promise<Response>;
 }
