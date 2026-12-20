@@ -101,26 +101,40 @@ export async function applyMixedDeployment(
 }
 
 /** Stop only containers previously owned by the exact project, scenario and migrated service. */
-export function previousContainers(id: string, scenario: string, services: Iterable<string>) {
-  const ids = new Set<string>();
+export function previousContainersByService(id: string, scenario: string, services: Iterable<string>) {
+  const found = new Map<string, string[]>();
   for (const name of services) {
     const result = childProcess.spawnSync("docker", ["ps", "-aq", "--no-trunc",
       "--filter", `label=pegas.project=${id}`, "--filter", `label=pegas.scenario=${scenario}`,
       "--filter", `label=pegas.service=${name}`], { encoding: "utf8", timeout: 10000 });
-    if ((result.error as NodeJS.ErrnoException)?.code === "ENOENT") return [];
+    if ((result.error as NodeJS.ErrnoException)?.code === "ENOENT") return found;
     if (result.status !== 0) throw new Error("Cannot check previous Docker instances before driver change");
+    const ids: string[] = [];
     for (const value of result.stdout.trim().split(/\s+/).filter(Boolean)) {
       if (!/^[a-f0-9]{64}$/.test(value)) throw new Error("Invalid Docker container identifier");
-      ids.add(value);
+      ids.push(value);
     }
+    if (ids.length) found.set(name, ids);
   }
-  return [...ids];
+  return found;
 }
 
-export function retireContainers(ids: string[]) {
+export function previousContainers(id: string, scenario: string, services: Iterable<string>) {
+  return [...new Set([...previousContainersByService(id, scenario, services).values()].flat())];
+}
+
+function dockerAction(action: string, ids: string[]) {
   if (ids.length === 0) return;
-  for (const action of ["stop", "rm"]) {
-    if (childProcess.spawnSync("docker", [action, ...ids], { stdio: "ignore" }).status !== 0)
-      throw new Error(`Cannot ${action} previous Docker instances`);
-  }
+  if (childProcess.spawnSync("docker", [action, ...ids], { stdio: "ignore" }).status !== 0)
+    throw new Error(`Cannot ${action} previous Docker instances`);
+}
+
+/** Old containers stop before the unit starts because both own the same service identity. */
+export function stopContainers(ids: string[]) { dockerAction("stop", ids); }
+export function startContainers(ids: string[]) { dockerAction("start", ids); }
+export function removeContainers(ids: string[]) { dockerAction("rm", ids); }
+
+export function retireContainers(ids: string[]) {
+  stopContainers(ids);
+  removeContainers(ids);
 }

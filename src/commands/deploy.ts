@@ -1,4 +1,5 @@
-import { applyMixedDeployment, checkNativeHost, prepareNativeServices, previousContainers, retireContainers } from "../systemd-deploy.js";
+import { applyMixedDeployment, checkNativeHost, prepareNativeServices, previousContainersByService, removeContainers, startContainers, stopContainers } from "../systemd-deploy.js";
+import { getSystemdStatus } from "../systemd-info.js";
 import { gatewayReport } from "../gateway-report.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -615,14 +616,14 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
     secretValues = Object.fromEntries(parseEnvContent(await fs.readFile(path.join(projectRoot, ".env"), "utf-8")));
   } catch {}
   let native: Awaited<ReturnType<typeof prepareNativeServices>>;
-  let retiring: string[] = [];
+  let retiring = new Map<string, string[]>();
   const hasDocker = Object.values(contract.services).some(s => s.runtime?.[env]?.driver === "docker");
   try {
     if (!contract.scenarios.includes(env)) throw new Error(`Unknown scenario: ${env}`);
     native = await prepareNativeServices(contract, env, projectRoot, runtimeId, secretValues);
     if (!options.dryRun && !options.skipUp && (native.services.size || native.obsolete.length)) {
       await checkNativeHost(native.services.values());
-      retiring = previousContainers(runtimeId, env, native.services.keys());
+      retiring = previousContainersByService(runtimeId, env, native.services.keys());
     }
   } catch (error) {
     const details = error instanceof Error ? error.message : "Native preflight failed";
@@ -921,26 +922,40 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
         .filter(([, svc]) => svc.strategy?.[env] === "blue-green")
         .map(([name]) => name);
       if (native.services.size || native.obsolete.length) {
-        retireContainers(retiring);
-        const environment = { ...deployEnv, PEGAS_ENV: rawScenario };
-        const manifest = createRuntimeCompose(contract, { projectRoot, projectId: runtimeId, environment: env, secretValues }).manifest;
-        await applyMixedDeployment(native, async (name) => {
-          if (contract.services[name].scope?.[env] === "shared") return;
-          if (blueGreenServices.includes(name)) {
-            await deployBlueGreenService({ contract, projectRoot, projectName, runtimeId, scenario: env, serviceName: name, deployEnv: environment, secretValues });
-            return;
+        const retiringIds = [...retiring.values()].flat();
+        stopContainers(retiringIds);
+        try {
+          const environment = { ...deployEnv, PEGAS_ENV: rawScenario };
+          const manifest = createRuntimeCompose(contract, { projectRoot, projectId: runtimeId, environment: env, secretValues }).manifest;
+          await applyMixedDeployment(native, async (name) => {
+            if (contract.services[name].scope?.[env] === "shared") return;
+            if (blueGreenServices.includes(name)) {
+              await deployBlueGreenService({ contract, projectRoot, projectName, runtimeId, scenario: env, serviceName: name, deployEnv: environment, secretValues });
+              return;
+            }
+            const sidecars = Object.entries<any>(manifest.services ?? {}).filter(([, svc]) => svc.labels?.["pegas.backup-for"] === name).map(([key]) => key);
+            await runRuntimeCompose(contract, projectRoot, runtimeId, [...DEPLOY_COMPOSE_ARGS, name, ...sidecars], environment, secretValues);
+            const consumers = [...native.services.keys()].filter(consumer => contract.services[consumer].dependsOn?.[env]?.[name]);
+            if (consumers.length) {
+              const result = await waitForContainerReadiness(projectRoot, name, {
+                projectId: runtimeId, environment: env, timeoutMs: options.readinessTimeoutMs, gracePeriodMs: options.gracePeriodMs,
+                requireHealth: consumers.some(consumer => contract.services[consumer].dependsOn?.[env]?.[name]?.condition === "service_healthy"),
+              });
+              if (!result.ready) throw new Error(`Dependency ${name} unavailable: ${result.reason}`);
+            }
+          }, options.readinessTimeoutMs);
+        } catch (error) {
+          for (const [name, ids] of retiring) {
+            const unit = native.services.get(name)?.unit;
+            const state = unit ? getSystemdStatus(unit).active : "inactive";
+            if (state !== "inactive" && state !== "failed") continue;
+            try { startContainers(ids); }
+            catch (restartError) { console.error(`⚠️  Could not restore previous container for ${name}:`, restartError instanceof Error ? restartError.message : restartError); }
           }
-          const sidecars = Object.entries<any>(manifest.services ?? {}).filter(([, svc]) => svc.labels?.["pegas.backup-for"] === name).map(([key]) => key);
-          await runRuntimeCompose(contract, projectRoot, runtimeId, [...DEPLOY_COMPOSE_ARGS, name, ...sidecars], environment, secretValues);
-          const consumers = [...native.services.keys()].filter(consumer => contract.services[consumer].dependsOn?.[env]?.[name]);
-          if (consumers.length) {
-            const result = await waitForContainerReadiness(projectRoot, name, {
-              projectId: runtimeId, environment: env, timeoutMs: options.readinessTimeoutMs, gracePeriodMs: options.gracePeriodMs,
-              requireHealth: consumers.some(consumer => contract.services[consumer].dependsOn?.[env]?.[name]?.condition === "service_healthy"),
-            });
-            if (!result.ready) throw new Error(`Dependency ${name} unavailable: ${result.reason}`);
-          }
-        }, options.readinessTimeoutMs);
+          throw error;
+        }
+        try { removeContainers(retiringIds); }
+        catch (error) { console.error("⚠️  Could not remove previous containers:", error instanceof Error ? error.message : error); }
       } else if (blueGreenServices.length > 0) {
         for (const serviceName of blueGreenServices) {
           await deployBlueGreenService({

@@ -59,6 +59,8 @@ describe("systemd stopped service", () => {
       const before = await readFile(log, "utf8");
       await installSystemdUnit(unit, plan, {}, async () => {}, paths);
       const calls = (await readFile(log, "utf8")).slice(before.length);
+      expect(calls).toContain(`reset-failed ${unit}`);
+      expect(calls.indexOf(`reset-failed ${unit}`)).toBeLessThan(calls.indexOf(`start ${unit}`));
       expect(calls).toContain(`start ${unit}`);
       expect(calls).not.toContain(`stop ${unit}`);
     } finally { await rm(root, { recursive: true, force: true }); }

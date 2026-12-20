@@ -1,5 +1,8 @@
 import { expect, it } from "bun:test";
-import { applyMixedDeployment, prepareNativeServices, waitForNative } from "./systemd-deploy.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { applyMixedDeployment, prepareNativeServices, previousContainersByService, removeContainers, startContainers, stopContainers, waitForNative } from "./systemd-deploy.js";
 import { deployOrder } from "./deploy-order.js";
 import { createRuntimeCompose } from "./runtime-compose.js";
 import type { PegasContract, ServiceContract } from "./types.js";
@@ -56,4 +59,30 @@ it("blocks the worker on failed API readiness and reconciles stale units first",
   calls.length = 0;
   await deploy();
   expect(calls).toEqual(["stale", "db", "api", "worker"]);
+});
+
+it("finds previous containers per service and can stop, restore or remove them", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pegas-containers-"));
+  const originalPath = process.env.PATH;
+  const log = path.join(root, "docker.log");
+  const ids = [`${"a".repeat(64)}`, `${"b".repeat(64)}`];
+  process.env.PATH = `${path.join(import.meta.dir, "..", ".testfixtures", "bin")}:${originalPath}`;
+  process.env.PEGAS_FAKE_DOCKER_LOG = log;
+  process.env.PEGAS_FAKE_PS_OUTPUT = ids.join("\n");
+  try {
+    const found = previousContainersByService("project", "production", ["api", "worker"]);
+    expect([...found.keys()]).toEqual(["api", "worker"]);
+    expect(found.get("api")).toEqual(ids);
+    stopContainers(ids);
+    startContainers(ids);
+    removeContainers(ids);
+    const calls = fs.readFileSync(log, "utf8").trim().split("\n");
+    expect(calls.filter(call => call.startsWith("ps "))).toHaveLength(2);
+    expect(calls.slice(-3)).toEqual([`stop ${ids.join(" ")}`, `start ${ids.join(" ")}`, `rm ${ids.join(" ")}`]);
+  } finally {
+    process.env.PATH = originalPath;
+    delete process.env.PEGAS_FAKE_DOCKER_LOG;
+    delete process.env.PEGAS_FAKE_PS_OUTPUT;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

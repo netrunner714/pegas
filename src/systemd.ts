@@ -54,6 +54,10 @@ function command(paths: SystemdPaths, ...args: string[]): void {
   const result = spawnSync(paths.systemctl, args, { stdio: "ignore" });
   if (result.status !== 0) throw new Error(`systemctl ${args[0]} failed`);
 }
+/** Start-limit счётчик переживает неудачный запуск: без сброса повторный start запрещён. */
+function resetFailed(paths: SystemdPaths, unit: string): void {
+  spawnSync(paths.systemctl, ["reset-failed", unit], { stdio: "ignore" });
+}
 async function maybeRead(file: string): Promise<Buffer | undefined> {
   try { return await readFile(file); } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
@@ -89,7 +93,10 @@ export async function installSystemdUnit(unit: string, plan: SystemdPlan, env: R
   const oldEnv = await maybeRead(envPath);
   if (oldUnit?.equals(Buffer.from(unitText)) && oldEnv?.equals(Buffer.from(envText))) {
     const active = spawnSync(paths.systemctl, ["is-active", "--quiet", unit], { stdio: "ignore" });
-    if (active.status !== 0) command(paths, "start", unit);
+    if (active.status !== 0) {
+      resetFailed(paths, unit);
+      command(paths, "start", unit);
+    }
     await ready(); return;
   }
   await mkdir(state, { recursive: true, mode: 0o711 });
@@ -104,6 +111,7 @@ export async function installSystemdUnit(unit: string, plan: SystemdPlan, env: R
     await atomicWrite(unitPath, unitText, 0o644);
     command(paths, "daemon-reload");
     command(paths, "enable", unit);
+    resetFailed(paths, unit);
     command(paths, "start", unit);
     await ready();
   } catch (error) {
@@ -114,6 +122,7 @@ export async function installSystemdUnit(unit: string, plan: SystemdPlan, env: R
           await atomicWrite(unitPath, oldUnit.toString().replace(/^ExecStartPre=.*\n/gm, ""), 0o644);
           if (oldEnv) await atomicWrite(envPath, oldEnv, 0o600); else await rm(envPath, { force: true });
           command(paths, "daemon-reload");
+          resetFailed(paths, unit);
           command(paths, "start", unit);
           await atomicWrite(unitPath, oldUnit, 0o644);
           command(paths, "daemon-reload");
