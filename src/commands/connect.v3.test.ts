@@ -283,3 +283,18 @@ describe("маршруты по путям", () => {
     expect(await fs.readFile(path.join(gwDir, "conf.d", "smoke-app-development.caddy"), "utf8")).toBe(output);
   });
 });
+
+describe("systemd connect", () => {
+  it("routes a managed service through the host gateway", async () => {
+    const dir = await tmpProject();
+    const updated: any = structuredClone(contract);
+    updated.services.web.runtime.development.driver = "systemd";
+    updated.services.web.systemd = { development: { executable: "bin/web", user: "app", restart: "on-failure", stopTimeoutSec: 10 } };
+    await fs.writeFile(path.join(dir, "pegas.json"), JSON.stringify(updated));
+    const gw = path.join(dir, "gateway");
+    await handleConnect({ cwd: dir, gatewayDir: gw, skipGatewayEnsure: true, skipReload: true, noExit: true });
+    const content = await fs.readFile(path.join(gw, "conf.d", "smoke-app-development.caddy"), "utf8");
+    expect(content).toContain("host.docker.internal:3000");
+    expect(content).toContain("driver=systemd");
+  });
+});

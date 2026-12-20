@@ -138,7 +138,7 @@ async function handleConnectUnlocked(options: ConnectOptions = {}): Promise<void
   const serviceUpstream = (name: string): string => {
     const service = contract.services[name];
     const port = service.port![scenario];
-    if (service.runtime[scenario].driver === "bun") return `host.docker.internal:${port}`;
+    if (service.runtime[scenario].driver !== "docker") return `host.docker.internal:${port}`;
     const shared = service.scope?.[scenario] === "shared" ? classifySharedImage(service.image?.[scenario]) : null;
     return shared ? `${sharedPoolName(shared, scenario)}:${port}` : `${runtimeId}-${scenario}-${name}:${port}`;
   };
@@ -220,7 +220,7 @@ async function handleConnectUnlocked(options: ConnectOptions = {}): Promise<void
       registeredUrls.push({
         service: serviceName,
         url: `https://${normDomain}`,
-        upstream: driver === "bun" ? `127.0.0.1:${servicePort}` : upstream,
+        upstream: driver !== "docker" ? `127.0.0.1:${servicePort}` : upstream,
       });
     }
   }

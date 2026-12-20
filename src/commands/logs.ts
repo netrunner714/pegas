@@ -4,6 +4,7 @@ import child_process from "node:child_process";
 import { findProjectRoot } from "../gateway.js";
 import { CONTRACT_FILENAME, getProjectRuntimeId } from "../contract.js";
 import { PegasContract } from "../types.js";
+import { systemdUnitName } from "../systemd-info.js";
 import { followRuntimeLogs } from "../runtime.js";
 
 export interface LogsOptions {
@@ -59,6 +60,24 @@ export async function handleLogs(options: LogsOptions = {}): Promise<void> {
 
   const projectName = contract.projectName || path.basename(projectRoot).toLowerCase().replace(/[^a-z0-9._-]/g, "_");
   const projectId = getProjectRuntimeId(projectRoot, projectName);
+
+  const selected = Object.entries(services).filter(([name]) => !service || name === service);
+  const units = selected.filter(([, svc]) => svc.runtime?.[targetEnv]?.driver === "systemd")
+    .map(([name]) => systemdUnitName(projectId, targetEnv, name));
+  if (units.length) {
+    const args = ["--no-pager", "--lines", String(options.tail ?? 100), ...units.flatMap(unit => ["--unit", unit])];
+    if (options.follow) args.push("--follow");
+    if (isJson) args.push("--output=json");
+    const result = child_process.spawnSync("journalctl", args, { stdio: "inherit" });
+    if (result.status !== 0) {
+      const error = "Failed to read systemd journal";
+      if (isJson) console.log(JSON.stringify({ error }));
+      else console.error(error);
+      if (!options.noExit) process.exit(1);
+      return;
+    }
+    if (options.follow || !selected.some(([, svc]) => svc.runtime?.[targetEnv]?.driver === "docker")) return;
+  }
 
   // Check if containers exist for this project and environment
   const filters = [

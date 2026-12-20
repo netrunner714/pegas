@@ -1,3 +1,5 @@
+import { managedUnits } from "../systemd-deploy.js";
+import { removeSystemdUnit } from "../systemd.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { findProjectRoot, findGatewayDir, getConfDir, reloadGateway } from "../gateway.js";
@@ -173,6 +175,7 @@ async function handleDownUnlocked(options: DownOptions = {}): Promise<void> {
     try {
       {
         runtimeId ||= getProjectRuntimeId(projectRoot, projectName);
+        for (const unit of await managedUnits(runtimeId, requestedEnvironment)) await removeSystemdUnit(unit);
         await removeProjectContainers(runtimeId, requestedEnvironment);
         await removeProjectNetworks(runtimeId, requestedEnvironment);
         // issue #29: освобождаем аренды проекта в разделяемых пулах и

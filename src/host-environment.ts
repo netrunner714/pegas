@@ -14,7 +14,7 @@ export function prepareHostEnvironment(
   if (!contract.scenarios.includes(scenario)) throw new Error(`Неизвестный сценарий: ${scenario}.`);
   const service = contract.services[serviceName];
   if (!service) throw new Error(`Неизвестный сервис: ${serviceName}.`);
-  if (service.runtime?.[scenario]?.driver !== "bun") throw new Error(`Сервис ${serviceName} не является host-процессом в сценарии ${scenario}.`);
+  if (!["bun", "systemd"].includes(service.runtime?.[scenario]?.driver)) throw new Error(`Сервис ${serviceName} не является host-процессом в сценарии ${scenario}.`);
   // Docker aliases существуют только внутри private network. Нельзя передать их
   // host-процессу под видом работающего discovery.
   for (const [key, values] of Object.entries(service.env ?? {})) {

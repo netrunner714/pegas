@@ -460,7 +460,7 @@ export function createRuntimeCompose(
     // dependsOn: карта → compose-формат
     if (dependsOn && Object.keys(dependsOn).length > 0) {
       generated.depends_on = Object.fromEntries(
-        Object.entries(dependsOn).map(([depName, dep]) => [depName, { condition: dep.condition }])
+        Object.entries(dependsOn).filter(([depName]) => contract.services[depName]?.runtime?.[scenario]?.driver !== "systemd").map(([depName, dep]) => [depName, { condition: dep.condition }])
       );
     }
 

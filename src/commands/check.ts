@@ -1,3 +1,4 @@
+import { prepareSystemdPlan } from "../systemd.js";
 import { gatewayReport } from "../gateway-report.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -111,6 +112,15 @@ export async function auditRepository(
       const parsed = JSON.parse(raw);
       contract = parsed;
       contractIssues = validatePegasContract(parsed);
+      if (!contractIssues.length && contract) {
+        for (const [name, service] of Object.entries(contract.services)) {
+          for (const [scenario, settings] of Object.entries(service.systemd ?? {})) {
+            if (!settings) continue;
+            try { await prepareSystemdPlan(projectRoot, settings); }
+            catch { errors.push(`services.${name}.systemd.${scenario}: проверьте исполняемые файлы и рабочий каталог.`); }
+          }
+        }
+      }
       warnings.push(...auditProtocols(parsed));
       for (const issue of contractIssues) {
         errors.push(`Контракт, "${issue.path}": ${issue.message}`);

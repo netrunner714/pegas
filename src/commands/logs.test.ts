@@ -9,6 +9,7 @@ const followLogsCalls: any[] = [];
 let psContainersOutput = "container-123\n";
 let throwInFollow = false;
 let psFilters: string[] = [];
+const spawnCalls: any[] = [];
 
 const childProcessMock = {
   execFile: Object.assign(
@@ -26,7 +27,7 @@ const childProcessMock = {
     return "";
   },
   spawn: () => ({ on: () => {} }),
-  spawnSync: () => ({ status: 0 }),
+  spawnSync: (...args: any[]) => { spawnCalls.push(args); return { status: 0 }; },
   execSync: () => "",
 };
 
@@ -242,4 +243,19 @@ describe("pegas logs", () => {
     expect(parsed.error).toContain("Failed to stream logs");
     expect(parsed.details).toContain("Docker daemon connection failed");
   });
+});
+
+
+it("routes managed service logs to journalctl", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pegas-systemd-logs-"));
+  try {
+    fs.writeFileSync(path.join(root, "pegas.json"), JSON.stringify({ projectName: "app", scenarios: ["production"], services: { worker: { runtime: { production: { driver: "systemd" } } } } }));
+    spawnCalls.length = 0;
+    await handleLogs({ cwd: root, env: "production", service: "worker", tail: 12, noExit: true });
+    expect(spawnCalls).toHaveLength(1);
+    expect(spawnCalls[0][0]).toBe("journalctl");
+    expect(spawnCalls[0][1]).toContain("--unit");
+    expect(spawnCalls[0][1]).toContain("12");
+    expect(spawnCalls[0][1].some((arg: string) => arg.endsWith(".service"))).toBe(true);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

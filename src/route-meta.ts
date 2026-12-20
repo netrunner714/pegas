@@ -25,7 +25,7 @@ export const ROUTE_META_PREFIX = "# pegas:";
 export type RouteMetaOwner = "connect" | "deploy";
 
 /** Драйвер сервиса в сценарии маршрута. */
-export type RouteMetaDriver = "docker" | "bun";
+export type RouteMetaDriver = "docker" | "bun" | "systemd";
 
 export interface RouteMeta {
   /** Имя проекта из контракта (`projectName`). */
@@ -102,7 +102,7 @@ export function parseRouteMeta(comments: string | string[] | null | undefined): 
   }
 
   if (!meta.project || !meta.service || !meta.env) return null;
-  const driver: RouteMetaDriver = meta.driver === "bun" ? "bun" : "docker";
+  const driver: RouteMetaDriver = meta.driver === "systemd" ? "systemd" : meta.driver === "bun" ? "bun" : "docker";
   const owner: RouteMetaOwner | undefined =
     meta.owner === "connect" || meta.owner === "deploy" ? meta.owner : undefined;
   const portNum = meta.port ? Number(meta.port) : NaN;

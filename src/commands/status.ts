@@ -5,7 +5,9 @@ import path from "node:path";
 import net from "node:net";
 import { findGatewayDir, findProjectRoot, getConfDir } from "../gateway.js";
 import { PEGAS_GATEWAY_IMAGE } from "../docker.js";
-import { CONTRACT_FILENAME } from "../contract.js";
+import { getSystemdStatus, systemdUnitName } from "../systemd-info.js";
+import type { PegasContract } from "../types.js";
+import { CONTRACT_FILENAME, getProjectRuntimeId } from "../contract.js";
 import {
   checkDocker,
   checkDockerCompose,
@@ -43,7 +45,9 @@ export interface ServiceRow {
   project: string;
   service: string;
   env: string;
-  driver: "docker" | "bun" | "unknown";
+  driver: "docker" | "bun" | "systemd" | "unknown";
+  unit?: string;
+  systemd?: ReturnType<typeof getSystemdStatus>;
   /** Как сервис доступен снаружи: домен, localhost:<port>, publicHost или (internal). */
   endpoint: string;
   /** Куда шлюз проксирует: container-alias:port или 127.0.0.1:port. */
@@ -700,20 +704,13 @@ export async function handleStatus(options: StatusOptions = {}): Promise<void> {
   // pegas.json ищется сначала в каталоге запуска: findProjectRoot опирается на
   // .git/package.json, которых в минимальном каталоге проекта может не быть.
   let currentProject: string | undefined;
+  let local: PegasContract | undefined;
   const startDir = options.cwd ?? process.cwd();
+  let root = path.resolve(startDir);
   try {
-    const direct = await fs.readFile(path.join(startDir, CONTRACT_FILENAME), "utf-8")
-      .then((raw) => JSON.parse(raw)?.projectName as string | undefined)
-      .catch(() => undefined);
-    if (direct) {
-      currentProject = direct;
-    } else {
-      const projectRoot = await findProjectRoot(startDir);
-      if (projectRoot) {
-        const raw = await fs.readFile(path.join(projectRoot, CONTRACT_FILENAME), "utf-8");
-        currentProject = JSON.parse(raw)?.projectName;
-      }
-    }
+    if (!fsSync.existsSync(path.join(root, CONTRACT_FILENAME))) root = await findProjectRoot(startDir) || root;
+    local = JSON.parse(await fs.readFile(path.join(root, CONTRACT_FILENAME), "utf-8"));
+    currentProject = local?.projectName;
   } catch {}
 
   const containers = await getDockerContainers();
@@ -733,7 +730,7 @@ export async function handleStatus(options: StatusOptions = {}): Promise<void> {
     const env = route.env;
     const driver: ServiceRow["driver"] = meta?.driver ?? "unknown";
     const isHostRoute =
-      driver === "bun" ||
+      driver === "bun" || driver === "systemd" ||
       route.upstream.startsWith("host.docker.internal") ||
       route.upstream.startsWith("127.0.0.1") ||
       route.upstream.startsWith("localhost");
@@ -745,7 +742,7 @@ export async function handleStatus(options: StatusOptions = {}): Promise<void> {
         project: route.projectName,
         service: serviceName,
         env,
-        driver: isHostRoute ? "bun" : driver === "unknown" ? "unknown" : "docker",
+        driver: driver === "systemd" ? driver : isHostRoute ? "bun" : driver === "unknown" ? "unknown" : "docker",
         endpoint: "",
         target: route.upstream,
         gateway: isHostRoute ? "linked" : "routed",
@@ -777,6 +774,23 @@ export async function handleStatus(options: StatusOptions = {}): Promise<void> {
       row.containerId = matched.id;
       row.image = matched.image;
       usedContainerIds.add(matched.id);
+    }
+  }
+
+  if (currentProject && local?.services) {
+    const id = getProjectRuntimeId(root, currentProject);
+    for (const [service, config] of Object.entries(local.services)) {
+      for (const [env, runtime] of Object.entries(config?.runtime ?? {})) {
+        if (runtime?.driver !== "systemd") continue;
+        const key = `${currentProject}::${service}::${env}`;
+        const unit = systemdUnitName(id, env, service);
+        const row = rowsByKey.get(key);
+        rowsByKey.set(key, {
+          project: currentProject, service, env, unit, driver: "systemd", current: true,
+          target: row?.target || unit, gateway: row?.gateway ?? "none", domains: row?.domains ?? [],
+          endpoint: "", state: "unknown", health: "", resources: "host",
+        });
+      }
     }
   }
 
@@ -820,6 +834,12 @@ export async function handleStatus(options: StatusOptions = {}): Promise<void> {
       ? appContainers.find((c) => c.id === row.containerId)
       : undefined;
 
+    if (row.driver === "systemd") {
+      if (row.unit && !options.skipProbes) row.systemd = getSystemdStatus(row.unit);
+      row.state = row.systemd?.active ?? "unknown";
+      row.health = row.systemd ? `${row.state} (${row.systemd.sub})` : "systemd";
+      return;
+    }
     if (row.driver === "bun" || !container) {
       const probePort = row.port ?? (Number(row.target.split(":")[1]) || undefined);
       if (row.driver === "bun" && probePort && !options.skipProbes) {
@@ -922,6 +942,8 @@ export async function handleStatus(options: StatusOptions = {}): Promise<void> {
             service: r.service,
             env: r.env,
             driver: r.driver,
+            unit: r.unit,
+            systemd: r.systemd,
             endpoint: r.endpoint,
             target: r.target,
             gateway: r.gateway,

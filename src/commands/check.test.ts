@@ -568,7 +568,7 @@ describe("check: машинные диагностики (issue #18)", () => {
       expect(diag).toMatchObject({
         stage: "contract",
         ruleId: "contract.runtime.driver",
-        allowedValues: ["docker", "bun"],
+        allowedValues: ["docker", "bun", "systemd"],
       });
       expect(diag?.path).toContain("runtime.development.driver");
     } finally {

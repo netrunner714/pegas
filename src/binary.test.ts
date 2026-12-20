@@ -142,7 +142,7 @@ describe("caddy binary resolution", () => {
       globalThis.fetch = async () =>
         new Response("Server Error", { status: 500, statusText: "Internal Server Error" });
 
-      expect(findOrDownloadCaddy({ cacheDir: tmpDir, skipCache: true, silent: true })).rejects.toThrow(
+      await expect(findOrDownloadCaddy({ cacheDir: tmpDir, skipCache: true, silent: true })).rejects.toThrow(
         "Failed to download Caddy"
       );
     } finally {

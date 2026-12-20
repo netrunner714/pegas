@@ -264,3 +264,20 @@ describe("маршрут с путями", () => {
     expect(routes[0].upstream).toBe("web:3000");
   });
 });
+
+describe("systemd status", () => {
+  it("includes a managed worker without a route when probes are disabled", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "pegas-status-systemd-"));
+    const gatewayDir = path.join(root, "gateway");
+    await fs.mkdir(path.join(gatewayDir, "conf.d"), { recursive: true });
+    await fs.writeFile(path.join(root, "pegas.json"), JSON.stringify({ projectName: "status-test", scenarios: ["production"], services: { worker: { runtime: { production: { driver: "systemd" } } } } }));
+    const lines: string[] = [];
+    const previous = console.log;
+    console.log = (...args) => { lines.push(args.join(" ")); };
+    try { await handleStatus({ cwd: root, gatewayDir, json: true, skipProbes: true }); }
+    finally { console.log = previous; await fs.rm(root, { recursive: true, force: true }); }
+    const output = lines.join("\n");
+    expect(output).toContain('"worker"');
+    expect(output).toContain('"systemd"');
+  });
+});

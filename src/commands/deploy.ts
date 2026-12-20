@@ -1,3 +1,4 @@
+import { applyMixedDeployment, checkNativeHost, prepareNativeServices, previousContainers, retireContainers } from "../systemd-deploy.js";
 import { gatewayReport } from "../gateway-report.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -90,6 +91,7 @@ export async function waitForContainerReadiness(
     timeoutMs?: number;
     pollIntervalMs?: number;
     gracePeriodMs?: number;
+    requireHealth?: boolean;
     composeFile?: string;
     projectId?: string;
     environment?: string;
@@ -166,6 +168,7 @@ export async function waitForContainerReadiness(
                 };
               }
             } else {
+              if (options.requireHealth) return { ready: false, service: serviceName, containerId, reason: "Missing Docker healthcheck" };
               if (gracePeriodMs > 0) {
                 await new Promise((r) => setTimeout(r, gracePeriodMs));
               }
@@ -234,7 +237,7 @@ function buildDeploymentPlan(args: {
     if (typeof port !== "number") continue;
     const driver = svc.runtime?.[scenario]?.driver ?? "docker";
     const profile = svc.scope?.[scenario] === "shared" ? classifySharedImage(svc.image?.[scenario]) : null;
-    const upstream = driver === "bun"
+    const upstream = driver !== "docker"
       ? `host.docker.internal:${port}`
       : profile
         ? `${sharedPoolName(profile, scenario)}:${port}`
@@ -611,6 +614,28 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
   try {
     secretValues = Object.fromEntries(parseEnvContent(await fs.readFile(path.join(projectRoot, ".env"), "utf-8")));
   } catch {}
+  let native: Awaited<ReturnType<typeof prepareNativeServices>>;
+  let retiring: string[] = [];
+  const hasDocker = Object.values(contract.services).some(s => s.runtime?.[env]?.driver === "docker");
+  try {
+    if (!contract.scenarios.includes(env)) throw new Error(`Unknown scenario: ${env}`);
+    native = await prepareNativeServices(contract, env, projectRoot, runtimeId, secretValues);
+    if (!options.dryRun && !options.skipUp && (native.services.size || native.obsolete.length)) {
+      await checkNativeHost(native.services.values());
+      retiring = previousContainers(runtimeId, env, native.services.keys());
+    }
+  } catch (error) {
+    const details = error instanceof Error ? error.message : "Native preflight failed";
+    if (isJson) emitDeployError("Deployment preflight failed", [
+      { code: DIAGNOSTIC_CODES.runtimeApplyFailed, stage: "runtime", message: details },
+    ], { details });
+    else console.error(`❌ Deployment preflight failed: ${details}`);
+    if (!options.noExit) process.exit(1);
+    return;
+  }
+  const nativeOnly = native.services.size > 0 && !hasDocker;
+  const nativeSummary = native.services.size || native.obsolete.length
+    ? { systemd: native.summary, removeUnits: native.obsolete, order: native.order } : {};
   const gatewayDir = await findGatewayDir(options.gatewayDir);
   const confDir = getConfDir(gatewayDir);
   // issue #4: dry-run не создаёт каталоги; conf.d нужен только реальному запуску.
@@ -720,7 +745,7 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
       "--project-directory", projectRoot,
       "-f", "-",
     ];
-    const result = child_process.spawnSync("docker", [...baseConfigArgs, "config", "-q"], {
+    const result = nativeOnly ? { status: 0, stderr: "", error: undefined } : child_process.spawnSync("docker", [...baseConfigArgs, "config", "-q"], {
       cwd: projectRoot,
       input: generated.content,
       encoding: "utf-8",
@@ -740,8 +765,8 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
     }
 
     // issue #20: --resolve добавляет нормализованный Compose (без секретов).
-    let resolvedCompose: Record<string, any> | null = null;
-    if (options.resolve) {
+    let resolvedCompose: Record<string, any> | null = nativeOnly ? { services: {} } : null;
+    if (options.resolve && !nativeOnly) {
       const resolved = child_process.spawnSync("docker", [...baseConfigArgs, "config", "--format", "json"], {
         cwd: projectRoot,
         input: generated.content,
@@ -775,7 +800,7 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
     const hostServices = Object.entries(contract.services ?? {})
       .filter(([, svc]) => {
         const rt = (svc as any).runtime?.[env];
-        return rt && rt.driver !== "docker";
+        return rt && rt.driver === "bun";
       })
       .map(([name]) => name);
     // issue #27: имена контейнеров читаемы — показываем их в плане, чтобы агент
@@ -791,7 +816,7 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
       secrets: "passed",
       domainConflicts: "passed",
       dns: dnsStatus,
-      composeConfig: "passed",
+      composeConfig: nativeOnly ? "not_applicable" : "passed",
       imageAvailability: "not_checked",
       build: "not_checked",
       hostPortConflicts: "not_checked",
@@ -828,6 +853,7 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
         hostServices,
         domains: requestedDomains,
         ...(plan ?? {}),
+        ...nativeSummary,
       }));
     } else {
       console.log(`\n🧪 Dry-run: сценарий '${env}' проекта '${projectName}' валиден (docker compose config -q прошёл).\n`);
@@ -837,6 +863,8 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
       if (dockerServices.length > 0) {
         console.log(`   Имена контейнеров: ${dockerServices.map((s) => containerNames[s] ?? s).join(", ")}`);
       }
+      for (const item of native.summary) console.log(`   systemd: ${item.name} → ${item.unit} (${item.executable})`);
+      for (const unit of native.obsolete) console.log(`   Remove obsolete unit: ${unit}`);
       if (hostServices.length > 0) console.log(`   Host-сервисы (вне манифеста, запускает разработчик): ${hostServices.join(", ")}`);
       console.log(`   Домены: ${requestedDomains.join(", ")}`);
       console.log(`   Секреты (имена, не значения): ${Object.values(contract.services ?? {}).flatMap((s: any) => s.secrets ?? []).join(", ") || "—"}`);
@@ -867,7 +895,7 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
 
   if (!options.skipUp) {
     await fs.mkdir(confDir, { recursive: true });
-    if (!isJson) console.log(`\n🚀 [1/3] Starting project containers for scenario '${env}'...`);
+    if (!isJson) console.log(`\n🚀 [1/3] Starting managed services for scenario '${env}'...`);
     const primaryDomain = requestedDomains[0] || "";
     const deployEnv = {
       ...process.env,
@@ -878,19 +906,42 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
     try {
       // Verify/start the shared edge before mutating the application stack.
       // A port conflict must fail before any project service is started.
-      const gatewayResult = await ensureGatewayContainer(gatewayDir);
-      if (!gatewayResult.success) throw new Error(gatewayResult.stderr || "Failed to ensure shared Gateway.");
-      gatewayPrepared = true;
-      const projectNetworkReady = await ensureDockerNetwork(projectNetworkName({ runtimeId, scenario: env }));
-      if (!projectNetworkReady) throw new Error(`Could not create or inspect project network for scenario '${env}'.`);
-      // issue #29: разделяемые пулы живут вне compose-проекта и должны быть
-      // готовы до up — потребители резолвят pegas:// на алиас пула.
-      await ensureSharedPoolsForDeploy({ contract, projectRoot, projectName, runtimeId, env });
+      if (!nativeOnly || hasDomains) {
+        const gatewayResult = await ensureGatewayContainer(gatewayDir);
+        if (!gatewayResult.success) throw new Error(gatewayResult.stderr || "Failed to ensure shared Gateway.");
+        gatewayPrepared = true;
+        const projectNetworkReady = await ensureDockerNetwork(projectNetworkName({ runtimeId, scenario: env }));
+        if (!projectNetworkReady) throw new Error(`Could not create or inspect project network for scenario '${env}'.`);
+        // issue #29: разделяемые пулы живут вне compose-проекта и должны быть
+        // готовы до up — потребители резолвят pegas:// на алиас пула.
+        await ensureSharedPoolsForDeploy({ contract, projectRoot, projectName, runtimeId, env });
+      }
       // v3: манифест содержит только driver:"docker"-сервисы сценария; host-сервисы не поднимаем
       const blueGreenServices = Object.entries(contract.services ?? {})
         .filter(([, svc]) => svc.strategy?.[env] === "blue-green")
         .map(([name]) => name);
-      if (blueGreenServices.length > 0) {
+      if (native.services.size || native.obsolete.length) {
+        retireContainers(retiring);
+        const environment = { ...deployEnv, PEGAS_ENV: rawScenario };
+        const manifest = createRuntimeCompose(contract, { projectRoot, projectId: runtimeId, environment: env, secretValues }).manifest;
+        await applyMixedDeployment(native, async (name) => {
+          if (contract.services[name].scope?.[env] === "shared") return;
+          if (blueGreenServices.includes(name)) {
+            await deployBlueGreenService({ contract, projectRoot, projectName, runtimeId, scenario: env, serviceName: name, deployEnv: environment, secretValues });
+            return;
+          }
+          const sidecars = Object.entries<any>(manifest.services ?? {}).filter(([, svc]) => svc.labels?.["pegas.backup-for"] === name).map(([key]) => key);
+          await runRuntimeCompose(contract, projectRoot, runtimeId, [...DEPLOY_COMPOSE_ARGS, name, ...sidecars], environment, secretValues);
+          const consumers = [...native.services.keys()].filter(consumer => contract.services[consumer].dependsOn?.[env]?.[name]);
+          if (consumers.length) {
+            const result = await waitForContainerReadiness(projectRoot, name, {
+              projectId: runtimeId, environment: env, timeoutMs: options.readinessTimeoutMs, gracePeriodMs: options.gracePeriodMs,
+              requireHealth: consumers.some(consumer => contract.services[consumer].dependsOn?.[env]?.[name]?.condition === "service_healthy"),
+            });
+            if (!result.ready) throw new Error(`Dependency ${name} unavailable: ${result.reason}`);
+          }
+        }, options.readinessTimeoutMs);
+      } else if (blueGreenServices.length > 0) {
         for (const serviceName of blueGreenServices) {
           await deployBlueGreenService({
             contract,
@@ -911,7 +962,7 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
         // Do not leave an otherwise unused shared Gateway running after a failed first deploy.
         await stopGatewayIfUnused(gatewayDir).catch(() => {});
       }
-      const message = "Failed to apply the declarative Docker runtime";
+      const message = native.services.size ? "Managed deployment failed" : "Failed to apply the declarative Docker runtime";
       if (isJson) emitDeployError(message, [
         { code: DIAGNOSTIC_CODES.runtimeApplyFailed, stage: "runtime", message: err.message },
       ], { details: err.message });
@@ -926,7 +977,7 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
       // ждать его deploy не может (маршруты host-сервисов — зона pegas connect).
       const servicesToCheck: string[] = [];
       for (const [sName, sCfg] of Object.entries(contract.services || {})) {
-        if (getEnvironmentDomains(sCfg, env).length > 0 && (sCfg.runtime?.[env]?.driver ?? "docker") !== "bun") {
+        if (getEnvironmentDomains(sCfg, env).length > 0 && (sCfg.runtime?.[env]?.driver ?? "docker") === "docker") {
           servicesToCheck.push(sName);
         }
       }
@@ -967,10 +1018,11 @@ async function handleDeployUnlocked(options: DeployOptions = {}): Promise<void> 
       project: projectName,
       containers: Object.keys(createRuntimeCompose(contract, { projectRoot, projectId: runtimeId, environment: env, secretValues }).manifest.services ?? {}),
       routes: "managed by pegas connect",
+      ...nativeSummary,
     }));
     return;
   }
-  console.log(`\n🎉 Project '${projectName}' [${env}] containers are up.`);
+  console.log(`\n🎉 Project '${projectName}' [${env}] services are up.`);
   console.log(`   Routes are managed by connect: pegas connect -s ${env}\n`);
 }
 

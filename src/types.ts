@@ -8,7 +8,7 @@
 export type ScenarioMap<T> = Record<string, T>;
 
 /** Драйвер запуска сервиса в сценарии. */
-export type ServiceDriver = "docker" | "bun";
+export type ServiceDriver = "docker" | "bun" | "systemd";
 
 /** Рантайм сервиса в сценарии. Единственное поле — driver (см. столп 3). */
 export interface ServiceRuntime {
@@ -141,7 +141,18 @@ export interface ServicePathRoute {
   stripPrefix?: boolean;
 }
 
+export interface SystemdOptions {
+  executable: string;
+  args?: string[];
+  cwd?: string;
+  user: string;
+  restart: "no" | "on-failure" | "always";
+  stopTimeoutSec: number;
+  preStart?: string[];
+}
+
 export interface ServiceContract {
+  systemd?: ScenarioMap<SystemdOptions | null>;
   /** Драйвер запуска по сценариям. Единственное поле рантайма; "up"-поля нет. */
   runtime: ScenarioMap<ServiceRuntime>;
   /** Docker-образ (сценарная карта); для docker-сервисов обязателен, если нет build. */

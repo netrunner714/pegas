@@ -32,7 +32,7 @@
 
 | Поле | Тип | Описание |
 |---|---|---|
-| `runtime` | map | **обязательно**. Драйвер сценария: `{ "driver": "docker" \| "bun" }`. Host-сценарии (`bun`) пегас не поднимает — их запускает разработчик (`bun run dev`) |
+| `runtime` | map | **обязательно**. Драйвер сценария: `{ "driver": "docker" \| "bun" \| "systemd" }`. Host-сценарии (`bun`) пегас не поднимает — их запускает разработчик (`bun run dev`) |
 | `image` | map | Docker-образ; обязателен для docker-сервисов без `build` (например `postgres:18-alpine`) |
 | `build` | map | Сборка: `{ context, dockerfile, target, args }`; `null` в host-сценариях |
 | `command` | map | Команда процесса в контейнере (переопределяет CMD образа) |
@@ -49,8 +49,9 @@
 | `env` | map | **Несекретные** значения конфигурации: на каждый ключ — карта сценариев. Значение `pegas://<имя-сервиса>` разворачивается во внутренний адрес при деплое |
 | `secrets` | string[] | **не карта**. Имена секретных ключей (интерфейс зависимостей); значения — из `.env`/CI-хранилища, паритет 1:1 проверяет `pegas check` |
 | `volumes` | map | Named-тома по сценариям (compose short syntax). Для `postgres:18+` том монтируется в `/var/lib/postgresql`: образы 18+ хранят данные в каталогах по мажорным версиям, монтирование в `/var/lib/postgresql/data` приводит к рестарт-лупу контейнера |
-| `dependsOn` | map | Зависимости: `{ "<имя>": { "condition": "service_healthy" \| "service_started" } }`; в host-сценариях — только пустой объект |
-| `healthcheck` | map | Проба: `{ test, interval, timeout, retries }` (compose-формат) |
+| `systemd` | map | Параметры управляемого процесса по сценариям; `null` вне systemd |
+| `dependsOn` | map | Зависимости: `{ "<имя>": { "condition": "service_healthy" \| "service_started" } }`; для `bun` — только пустой объект |
+| `healthcheck` | map | Проба Docker — объект compose; для systemd — HTTP(S) URL loopback или `null` |
 | `networkAliases` | map | Дополнительные DNS-имена сервиса в private network проекта. Имя обязано быть уникальным в сценарии; scoped-алиас `<runtimeId>-<scenario>-<service>` сохраняется рядом. Межпроектный доступ через alias не работает (проекты в разных сетях): для shared-инфраструктуры используйте `scope: "shared"` |
 | `scope` | map | `"isolated"` (по умолчанию) или `"shared"`: сервис живёт в общем пуле инфраструктуры. Для `shared` обязательны `image` поддерживаемого семейства, фактический `port` пула (5432 для PostgreSQL, 6379 для Redis) и объект `shared` |
 | `shared` | map | Арендатор пула: `{ name, secret? }`. Идентичность пула учитывает семейство образа (postgres, pgvector, timescale, postgis, redis, valkey) и для расширений — хэш точной ссылки: разные образы одной мажорной версии не делят контейнер и том |
@@ -199,3 +200,15 @@ SIGTERM и пяти секунд ожидания оставшиеся проц�
 - **Zero-downtime — только для opt-in blue-green** stateless-сервисов (`strategy: "blue-green"`): новый слот получает alias после readiness, старый удаляется после drain. Остальные сервисы пересоздаются и имеют короткое окно; stateful-сервисы в blue-green не участвуют.
 - **Проекты изолированы по сети.** Каждый проект — в своей private bridge-сети; шлюз подключается только к сетям маршрутизируемых проектов. Межпроектный доступ — только через shared-ресурсы; прямой egress контейнера сохраняется.
 - **Автобэкап PostgreSQL в контракте** пишет дампы в named-volume на том же хосте; off-host хранение и алерты — вне области Pegas.
+
+## Управляемые процессы systemd
+
+Для сценария с `driver: "systemd"` задайте в карте `systemd` объект с обязательными
+`executable`, `user`, `restart` (`no`, `on-failure` или `always`) и
+`stopTimeoutSec`. Необязательные поля: `args` (массив аргументов), `cwd`
+(рабочий каталог), `preStart` (массив команды предзапуска). Для остальных
+сценариев значение карты — `null`.
+
+`dependsOn` может ссылаться на Docker и systemd; для `service_healthy` у
+цели systemd нужен HTTP(S) healthcheck на loopback без учётных данных. Для
+неуправляемого `bun` зависимости по-прежнему запрещены.

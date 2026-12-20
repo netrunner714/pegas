@@ -244,7 +244,9 @@
     },
     "gatewayScenario": {
       "type": "object",
-      "examples": [{}],
+      "examples": [
+        {}
+      ],
       "additionalProperties": false,
       "properties": {
         "httpPort": {
@@ -294,12 +296,14 @@
           "type": "string",
           "enum": [
             "docker",
-            "bun"
+            "bun",
+            "systemd"
           ],
-          "description": "docker — pegas поднимает контейнер; bun — host-процесс, pegas сервис не трогает (запуск через package.json).",
+          "description": "docker — контейнер; bun — неуправляемый host-процесс; systemd — управляемый процесс на хосте.",
           "examples": [
             "docker",
-            "bun"
+            "bun",
+            "systemd"
           ]
         }
       }
@@ -843,6 +847,70 @@
               {
                 "type": "string",
                 "minLength": 1
+              }
+            ]
+          }
+        },
+        "systemd": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "executable",
+                  "user",
+                  "restart",
+                  "stopTimeoutSec"
+                ],
+                "properties": {
+                  "executable": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "args": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "cwd": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "user": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "restart": {
+                    "enum": [
+                      "no",
+                      "on-failure",
+                      "always"
+                    ]
+                  },
+                  "stopTimeoutSec": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "preStart": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string"
+                    },
+                    "prefixItems": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    ]
+                  }
+                }
               }
             ]
           }

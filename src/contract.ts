@@ -1,3 +1,4 @@
+import { deployOrder } from "./deploy-order.js";
 import { gatewayRuntimeSettings } from "./gateway-settings.js";
 /**
  * Контракт Pegas v3: загрузка и валидация (docs/internal/rfc/RFC_CONTRACT_V3.md).
@@ -43,7 +44,7 @@ const SHARED_TENANT_NAME_REGEX = /^[a-z_][a-z0-9_]*$/;
 
 /** Сценарные поля сервиса: каждое обязано быть картой по scenarios. */
 export const SCENARIO_FIELDS = [
-  "runtime", "image", "build", "command", "hostCommand", "hostCwd", "port", "ports", "domains", "routes", "protocol", "strategy",
+  "runtime", "systemd", "image", "build", "command", "hostCommand", "hostCwd", "port", "ports", "domains", "routes", "protocol", "strategy",
   "publicHost", "volumes", "dependsOn", "healthcheck", "cors",
   "scope", "shared", "networkAliases", "backup",
 ] as const;
@@ -321,10 +322,10 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
           add(`${base}.runtime.${scenario}`, "Ожидался объект { driver }.");
           continue;
         }
-        if (rt.driver !== "docker" && rt.driver !== "bun") {
-          add(`${base}.runtime.${scenario}.driver`, 'driver: "docker" | "bun" — других значений нет.', {
+        if (rt.driver !== "docker" && rt.driver !== "bun" && rt.driver !== "systemd") {
+          add(`${base}.runtime.${scenario}.driver`, 'driver: "docker" | "bun" | "systemd" — других значений нет.', {
             ruleId: "contract.runtime.driver",
-            allowedValues: ["docker", "bun"],
+            allowedValues: ["docker", "bun", "systemd"],
           });
         }
         for (const k of Object.keys(rt)) {
@@ -394,6 +395,21 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
       const isHost = rt?.driver === "bun";
       const isDocker = rt?.driver === "docker";
       const prefix = `${base}${scenarios.length > 1 ? `.${sc}` : ""}`;
+
+      const systemd = svc.systemd?.[sc];
+      if (rt?.driver === "systemd") {
+        if (!systemd || typeof systemd !== "object" || Array.isArray(systemd)) {
+          add(`${prefix} systemd`, "Для systemd обязательны параметры процесса.");
+        } else {
+          for (const key of Object.keys(systemd)) if (!["executable", "args", "cwd", "user", "restart", "stopTimeoutSec", "preStart"].includes(key)) add(`${prefix} systemd.${key}`, "Неизвестный параметр.");
+          for (const key of ["executable", "user"] as const) if (typeof systemd[key] !== "string" || !systemd[key]) add(`${prefix} systemd.${key}`, "Ожидается непустая строка.");
+          if (systemd.cwd !== undefined && (typeof systemd.cwd !== "string" || !systemd.cwd)) add(`${prefix} systemd.cwd`, "Ожидается непустая строка.");
+          for (const key of ["args", "preStart"] as const) if (systemd[key] !== undefined && (!Array.isArray(systemd[key]) || systemd[key]!.some((x) => typeof x !== "string"))) add(`${prefix} systemd.${key}`, "Ожидается массив строк.");
+          if (Array.isArray(systemd.preStart) && !systemd.preStart[0]) add(`${prefix} systemd.preStart`, "Нужен исполняемый файл.");
+          if (!["no", "on-failure", "always"].includes(systemd.restart)) add(`${prefix} systemd.restart`, "Неизвестная политика перезапуска.");
+          if (!Number.isInteger(systemd.stopTimeoutSec) || systemd.stopTimeoutSec < 1) add(`${prefix} systemd.stopTimeoutSec`, "Ожидается положительное целое число секунд.");
+        }
+      } else if (systemd != null) add(`${prefix} systemd`, "Параметры допустимы только для systemd.");
 
       const hostCommand = svc.hostCommand?.[sc];
       if (hostCommand !== undefined && hostCommand !== null) {
@@ -542,7 +558,10 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
           if (!dep || typeof dep !== "object" || !conditions.has(dep.condition)) {
             add(`${prefix} dependsOn.${depName}.condition`, 'condition обязателен: "service_started" | "service_healthy".');
           }
-          const depDocker = services[depName]?.runtime?.[sc]?.driver === "docker";
+          if (dep?.condition === "service_healthy" && services[depName]?.runtime?.[sc]?.driver === "systemd" && typeof services[depName]?.healthcheck?.[sc] !== "string") {
+            add(`${prefix} dependsOn.${depName}`, "service_healthy для systemd требует HTTP healthcheck.");
+          }
+          const depDocker = ["docker", "systemd"].includes(services[depName]?.runtime?.[sc]?.driver ?? "");
           if (depName in services && !depDocker) {
             add(`${prefix} dependsOn.${depName}`, "Зависимость возможна только от docker-сервиса этого же сценария.");
           }
@@ -640,7 +659,7 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
           add(`${prefix}`, "docker-сервису нужен image или build в этом сценарии.");
         }
       }
-      if (isHost) {
+      if (isHost || rt?.driver === "systemd") {
         const image = (svc.image as ScenarioMap<string> | undefined)?.[sc];
         const build = (svc.build as ScenarioMap<unknown> | undefined)?.[sc];
         const command = (svc.command as ScenarioMap<string[]> | undefined)?.[sc];
@@ -656,6 +675,13 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
       if (hc !== undefined && hc !== null) {
         if (isHost && typeof hc !== "string") {
           add(`${prefix} healthcheck`, "Для host-сервиса healthcheck — строка HTTP ping-URL (или null).");
+        }
+        if (rt?.driver === "systemd") {
+          try {
+            if (typeof hc !== "string") throw new Error();
+            const url = new URL(hc);
+            if (!["http:", "https:"].includes(url.protocol) || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || url.username || url.password) throw new Error();
+          } catch { add(`${prefix} healthcheck`, "Для systemd нужен HTTP(S) URL loopback без учётных данных либо null."); }
         }
         if (isDocker && (typeof hc === "string" || !Array.isArray((hc as any)?.test))) {
           add(`${prefix} healthcheck`, 'Для docker-сервиса healthcheck — объект { test: [...] } (compose-формат) или null.');
@@ -820,6 +846,12 @@ export function validatePegasContract(value: unknown): ContractValidationIssue[]
     }
   }
 
+  if (!issues.length) {
+    for (const scenario of scenarios) {
+      try { deployOrder(services, scenario); }
+      catch (error) { add("services.dependsOn", String(error)); }
+    }
+  }
   return issues;
 }
 

@@ -122,12 +122,12 @@ describe("v3 валидатор: матрица сценариев (столп 2
 });
 
 describe("v3 валидатор: runtime и драйверы (столп 3)", () => {
-  it("driver — только docker|bun; up-поле запрещено", () => {
+  it("driver — только поддерживаемые значения; up-поле запрещено", () => {
     const c = validContract();
     (c.services.redis.runtime as any).development = { driver: "docker", up: "docker compose up" };
     const issues = validatePegasContract(c);
     expect(issues.some((i) => i.path === "services.redis.runtime.development.up")).toBe(true);
-    (c.services.redis.runtime as any).development = { driver: "systemd" };
+    (c.services.redis.runtime as any).development = { driver: "unknown" };
     expect(validatePegasContract(c).some((i) => i.path === "services.redis.runtime.development.driver")).toBe(true);
   });
 
@@ -721,5 +721,42 @@ describe("hostCommand и hostCwd", () => {
     expect(problems.some((i) => i.path.includes("hostCommand") && i.message.includes("непустой"))).toBe(true);
     expect(problems.some((i) => i.path.includes("hostCwd") && i.message.includes("относительный"))).toBe(true);
     expect(problems.some((i) => i.path.endsWith("hostCwd") && i.message.includes("production"))).toBe(true);
+  });
+});
+
+describe("systemd contract", () => {
+  it("accepts managed dependencies while retaining bun restrictions", () => {
+    const c = validContract();
+    c.services.web.runtime.production = { driver: "systemd" };
+    c.services.web.build!.production = null;
+    c.services.web.systemd = { development: null, stage: null, production: { executable: "bin/api", user: "app", restart: "on-failure", stopTimeoutSec: 30 } };
+    c.services.web.dependsOn = { development: {}, stage: {}, production: { redis: { condition: "service_healthy" } } };
+    expect(validatePegasContract(c)).toEqual([]);
+    c.services.web.dependsOn.development = { redis: { condition: "service_started" } };
+    expect(validatePegasContract(c).some((issue) => issue.path.includes("dependsOn"))).toBe(true);
+  });
+
+  it("rejects malformed managed options", () => {
+    const c = validContract();
+    c.services.web.runtime.production = { driver: "systemd" };
+    c.services.web.build!.production = null;
+    c.services.web.systemd = { development: null, stage: null, production: { executable: "", user: "", restart: "no", stopTimeoutSec: 0 } };
+    const issues = validatePegasContract(c);
+    expect(issues.filter((issue) => issue.path.includes("systemd")).length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("systemd readiness", () => {
+  it("requires a loopback HTTP URL and healthcheck for healthy dependencies", () => {
+    const c = validContract();
+    c.services.web.runtime.production = { driver: "systemd" };
+    c.services.web.build!.production = null;
+    c.services.web.systemd = { development: null, stage: null, production: { executable: "bin/api", user: "app", restart: "on-failure", stopTimeoutSec: 30 } };
+    c.services.redis.dependsOn = { development: {}, stage: {}, production: { web: { condition: "service_healthy" } } };
+    expect(validatePegasContract(c).some((i) => i.path.includes("dependsOn.web"))).toBe(true);
+    c.services.web.healthcheck = { development: null, stage: null, production: "https://example.com/health" };
+    expect(validatePegasContract(c).some((i) => i.path.includes("healthcheck"))).toBe(true);
+    c.services.web.healthcheck.production = "http://127.0.0.1:8080/health";
+    expect(validatePegasContract(c)).toEqual([]);
   });
 });

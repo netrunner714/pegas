@@ -137,3 +137,10 @@ describe("route-meta: вывод из upstream (обратная совмест�
     expect(inferRouteMeta({ projectName: "p", upstream: "" })).toBeNull();
   });
 });
+
+describe("systemd route metadata", () => {
+  it("round-trips the managed driver", () => {
+    const meta: RouteMeta = { project: "p", service: "api", env: "production", driver: "systemd", owner: "connect", port: 8080 };
+    expect(parseRouteMeta(serializeRouteMeta(meta))).toEqual(meta);
+  });
+});

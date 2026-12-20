@@ -18,7 +18,7 @@ import { ProxyAgent, fetch as undiciFetch, type Dispatcher } from "undici";
 
 /** Контекст одного сервиса сценария (см. buildSdkContext в runtime-compose). */
 export interface SdkServiceInfo {
-  driver: "docker" | "bun";
+  driver: "docker" | "bun" | "systemd";
   port?: number;
   alias?: string;
   scheme: string;
